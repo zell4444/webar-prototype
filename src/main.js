@@ -27,6 +27,8 @@ import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js'
 import { WebRequest } from '@babylonjs/core/Misc/webRequest.js';
 import { FileToolsOptions } from '@babylonjs/core/Misc/fileTools.js';
 import * as fflate from 'fflate';
+import { Peer } from 'peerjs';
+import QRCode from 'qrcode';
 import { registeredGLTFExtensions } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry.js';
 import { USDZExportAsync } from '@babylonjs/serializers/USDZ/usdzExporter.js';
 const MeshBuilder = { CreateBox, CreateCylinder, CreateTorus };
@@ -237,7 +239,7 @@ async function loadSplat(source, label) {
   S.splatRoot = root;
   log(`Splat נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
 }
-$('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) loadSplat(f, `קובץ מהמחשב: ${f.name}`); });
+$('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) { S.share = () => f; loadSplat(f, `קובץ מהמחשב: ${f.name}`); } });
 $('ss-go').addEventListener('click', async () => {
   const v = $('ss').value.trim(); if (!v) return;
   try {
@@ -270,12 +272,74 @@ $('dir').addEventListener('change', async e => {
     const z = {};
     for (const f of files) { const r = rel(f); if (r.startsWith(baseDir) && !r.slice(baseDir.length).includes('/')) z[r.slice(baseDir.length)] = new Uint8Array(await f.arrayBuffer()); }
     log(`תיקיית SOG: ${Object.keys(z).length} קבצים נארזו ל-.sog`);
-    await loadSplat(new File([fflate.zipSync(z, { level: 0 })], 'folder.sog'), 'תיקיית SOG מהמחשב (בלי LOD)');
+    const sog = new File([fflate.zipSync(z, { level: 0 })], 'folder.sog'); S.share = () => sog;
+    await loadSplat(sog, 'תיקיית SOG מהמחשב (בלי LOD)');
     return;
   }
   log(`תיקיית SOG: ${localMap.size} קבצים, נקודת כניסה ${name}`);
+  S.share = async () => { const z = {}; for (const f of files) { const r = rel(f); if (r.startsWith(baseDir)) z[r.slice(baseDir.length)] = new Uint8Array(await f.arrayBuffer()); } return new File([fflate.zipSync(z, { level: 0 })], 'lod.zip'); };
   await loadSplat(LOCAL + name, `תיקיית SOG מהמחשב (${/lod-meta/i.test(name) ? 'עם LOD' : 'בלי LOD'})`);
 });
+// ---------- שליחה לנייד: העברה ישירה בין המכשירים (WebRTC דרך PeerJS), בלי אחסון ----------
+const CHUNK = 64 * 1024;
+const sendUI = (t, cls = '') => { $('send-st').textContent = t; $('send-st').className = 'note ' + cls; };
+let sendPeer = null;
+$('send').addEventListener('click', async () => {
+  if (!S.share) { sendUI('קודם טוענים קובץ או תיקייה מהמחשב', 'bad'); return; }
+  const file = await S.share();
+  if (sendPeer) sendPeer.destroy();
+  const id = 'webar-' + crypto.getRandomValues(new Uint32Array(2)).join('');
+  sendPeer = new Peer(id);
+  sendUI('מתחבר…');
+  sendPeer.on('open', async () => {
+    const url = `${location.origin}${location.pathname}#recv-${id}`;
+    $('qr').innerHTML = await QRCode.toString(url, { type: 'svg', margin: 1, width: 220 });
+    $('qr-url').textContent = url; $('qr-box').hidden = false;
+    sendUI(`סרקו בנייד. השאירו את הדף הזה פתוח עד סוף ההעברה (${(file.size / 1048576).toFixed(1)} MB).`);
+  });
+  sendPeer.on('error', e => sendUI(`שגיאה: ${e.type || e.message}`, 'bad'));
+  sendPeer.on('connection', conn => {
+    conn.on('open', async () => {
+      sendUI('הנייד התחבר. שולח…');
+      conn.send({ t: 'meta', name: file.name, size: file.size });
+      const dc = conn.dataChannel; dc.bufferedAmountLowThreshold = 1 << 20;
+      for (let off = 0; off < file.size; off += CHUNK) {
+        if (dc.bufferedAmount > 8 << 20) await new Promise(r => dc.addEventListener('bufferedamountlow', r, { once: true }));
+        conn.send(await file.slice(off, off + CHUNK).arrayBuffer());
+        if ((off / CHUNK) % 64 === 0) sendUI(`שולח… ${Math.round(off / file.size * 100)}%`);
+      }
+      conn.send({ t: 'end' });
+      sendUI('נשלח. הנייד טוען את המודל.', 'ok'); log(`נשלח לנייד: ${file.name}`, 'ok');
+    });
+  });
+});
+async function receive(id) {
+  $('src-label').textContent = 'מקבל קובץ מהמחשב…';
+  const peer = new Peer();
+  peer.on('error', e => log(`העברה נכשלה: ${e.type || e.message}`, 'bad'));
+  peer.on('open', () => {
+    const conn = peer.connect(id, { reliable: true });
+    const parts = []; let meta = null, got = 0, last = 0;
+    conn.on('open', () => log('מחובר למחשב, ממתין לקובץ…'));
+    conn.on('data', async d => {
+      if (d instanceof ArrayBuffer || ArrayBuffer.isView(d)) {
+        const b = d instanceof ArrayBuffer ? d : d.buffer; parts.push(b); got += b.byteLength;
+        if (meta && got - last > meta.size / 20) { last = got; $('src-label').textContent = `מקבל… ${Math.round(got / meta.size * 100)}%`; }
+      } else if (d?.t === 'meta') { meta = d; log(`מקבל ${d.name} (${(d.size / 1048576).toFixed(1)} MB)`); }
+      else if (d?.t === 'end') {
+        peer.destroy();
+        const file = new File(parts, meta.name);
+        history.replaceState(null, '', location.pathname);
+        if (/\.zip$/i.test(meta.name)) {
+          const z = fflate.unzipSync(new Uint8Array(await file.arrayBuffer()));
+          for (const u of localMap.values()) URL.revokeObjectURL(u);
+          localMap = new Map(Object.entries(z).map(([k, v]) => [k, URL.createObjectURL(new Blob([v]))]));
+          await loadSplat(LOCAL + 'lod-meta.json', 'התקבל מהמחשב (LOD)');
+        } else await loadSplat(file, `התקבל מהמחשב: ${meta.name}`);
+      }
+    });
+  });
+}
 $('flip').addEventListener('click', () => { if (S.splatRoot) { S.splatRoot.rotation.z += Math.PI; log('היפוך 180°'); } });
 
 // ---------- מדדים ----------
@@ -419,7 +483,9 @@ addEventListener('resize', () => engine.resize());
   $('d-eng').textContent = gx.length ? gx.join(', ') : 'לא רשום';
   if (window.self !== window.top) $('framed').hidden = false;
   await setupXR().catch(e => log(`WebXR: ${e.message}`, 'bad'));
-  if (S.url) { $('url').value = S.url; $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS'; await loadTiles(S.url); }
+  const rm = location.hash.match(/^#recv-(webar-\d+)$/);
+  if (rm) await receive(rm[1]);
+  else if (S.url) { $('url').value = S.url; $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS'; await loadTiles(S.url); }
   else { testObj = buildTestObject(); $('src-label').textContent = 'אובייקט בדיקה: קובייה 1 מ\' – לא מודל של חוקוק'; $('d-status').textContent = 'אובייקט בדיקה'; }
   window.__webar = { S, scene, engine, report, gx };
 })();

@@ -83,6 +83,9 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
     <label for="dir" style="display:block;margin-top:10px">תיקיית SOG מהמחשב (meta.json + webp, או lod-meta.json עם רמות פירוט)</label>
     <input id="dir" type="file" webkitdirectory multiple style="font:15px Heebo;margin-top:6px">
     <div class="row"><button id="flip">היפוך 180° (אם המודל הפוך)</button></div>
+    <div class="row"><button class="pri" id="send">שליחה לנייד</button></div>
+    <p class="note" id="send-st">שולח את הקובץ שנטען ישירות מהמחשב לנייד, בלי לשמור אותו בשום שירות.</p>
+    <div id="qr-box" hidden style="background:#fff;color:#000;padding:10px;border-radius:8px;margin-top:8px;text-align:center"><div id="qr"></div><div id="qr-url" style="font-size:12px;direction:ltr;overflow-wrap:anywhere"></div></div>
     <p class="note">קובץ splat בודד אינו מעוגן גאוגרפית. ב-AR ממקמים אותו ידנית.</p>
   </section>
   <section>
@@ -116,6 +119,6 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
   <div class="row"><button data-s="1">1:1</button><button data-s="20">1:20</button><button data-s="100">1:100</button><button data-s="500">1:500</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
