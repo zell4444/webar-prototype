@@ -24,6 +24,9 @@ import '@babylonjs/loaders/glTF/glTFFileLoader.js';
 import '@babylonjs/loaders/glTF/2.0/index.js';
 import '@babylonjs/loaders/SPLAT/splatFileLoader.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
+import { WebRequest } from '@babylonjs/core/Misc/webRequest.js';
+import { FileToolsOptions } from '@babylonjs/core/Misc/fileTools.js';
+import * as fflate from 'fflate';
 import { registeredGLTFExtensions } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry.js';
 import { USDZExportAsync } from '@babylonjs/serializers/USDZ/usdzExporter.js';
 const MeshBuilder = { CreateBox, CreateCylinder, CreateTorus };
@@ -201,7 +204,7 @@ async function loadSplat(source, label) {
   log(`טוען Splat: ${typeof source === 'string' ? source : source.name}`);
   const ext = (typeof source === 'string' ? source.split('?')[0] : source.name).match(/\.[a-z0-9]+$/i)?.[0]?.toLowerCase();
   try {
-    splatCont = await LoadAssetContainerAsync(source, scene, { pluginExtension: ext });
+    splatCont = await LoadAssetContainerAsync(source, scene, { pluginExtension: ext, pluginOptions: { splat: { fflate } } });
   } catch (e) { log(`כשל בטעינת Splat: ${e.message || e}`, 'bad'); $('d-status').textContent = 'נכשל'; return; }
   const root = new TransformNode('splat-root', scene); root.parent = world;
   splatCont.addAllToScene();
@@ -243,6 +246,35 @@ $('ss-go').addEventListener('click', async () => {
     if (id) { log(`מחפש את סצנת SuperSplat ${id}…`); url = await resolveSuperSplat(id); log(`נמצא: ${url}`, 'ok'); }
     await loadSplat(url, `SuperSplat: ${id || 'קישור ישיר'}`);
   } catch (e) { log(e.message || String(e), 'bad'); }
+});
+// תיקיית SOG מהמחשב: meta.json + קבצי webp, או תיקיית LOD עם lod-meta.json (הזרמה לפי מרחק)
+const LOCAL = 'https://local-sog.invalid/';
+let localMap = new Map();
+const mapLocal = url => url.startsWith(LOCAL) ? (localMap.get(decodeURIComponent(url.slice(LOCAL.length))) || url) : url;
+WebRequest.CustomRequestModifiers.push((_req, url) => url.startsWith(LOCAL) ? mapLocal(url) : undefined);
+{ const prev = FileToolsOptions.PreprocessUrl; FileToolsOptions.PreprocessUrl = u => mapLocal(prev(u)); }
+$('dir').addEventListener('change', async e => {
+  const files = [...(e.target.files || [])];
+  if (!files.length) return;
+  const rel = f => (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
+  const entry = files.filter(f => /(^|\/)lod-meta\.json$/i.test(rel(f))).sort((a, b) => rel(a).length - rel(b).length)[0]
+    || files.filter(f => /(^|\/)meta\.json$/i.test(rel(f))).sort((a, b) => rel(a).length - rel(b).length)[0];
+  if (!entry) { log('בתיקייה אין lod-meta.json או meta.json של SOG', 'bad'); return; }
+  const baseDir = rel(entry).includes('/') ? rel(entry).slice(0, rel(entry).lastIndexOf('/') + 1) : '';
+  for (const u of localMap.values()) URL.revokeObjectURL(u);
+  localMap = new Map();
+  for (const f of files) { const r = rel(f); if (r.startsWith(baseDir)) localMap.set(r.slice(baseDir.length), URL.createObjectURL(f)); }
+  const name = rel(entry).slice(baseDir.length);
+  if (!/lod-meta/i.test(name)) {
+    // SOG לא מוזרם: אורזים את meta.json וקבצי ה-webp ל-.sog אחד בזיכרון (zip) וטוענים כקובץ
+    const z = {};
+    for (const f of files) { const r = rel(f); if (r.startsWith(baseDir) && !r.slice(baseDir.length).includes('/')) z[r.slice(baseDir.length)] = new Uint8Array(await f.arrayBuffer()); }
+    log(`תיקיית SOG: ${Object.keys(z).length} קבצים נארזו ל-.sog`);
+    await loadSplat(new File([fflate.zipSync(z, { level: 0 })], 'folder.sog'), 'תיקיית SOG מהמחשב (בלי LOD)');
+    return;
+  }
+  log(`תיקיית SOG: ${localMap.size} קבצים, נקודת כניסה ${name}`);
+  await loadSplat(LOCAL + name, `תיקיית SOG מהמחשב (${/lod-meta/i.test(name) ? 'עם LOD' : 'בלי LOD'})`);
 });
 $('flip').addEventListener('click', () => { if (S.splatRoot) { S.splatRoot.rotation.z += Math.PI; log('היפוך 180°'); } });
 

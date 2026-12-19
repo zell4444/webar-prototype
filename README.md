@@ -16,6 +16,14 @@
 - קישור SuperSplat (superspl.at/scene/<id>): היישום מאתר את קבצי הסצנה ב-CDN של SuperSplat (d28zzqy0iyovbz.cloudfront.net/<id>/v<n>/lod-meta.json או meta.json) ומזרים SOG עם LOD. עובד לסצנות שפורסמו (Published). סצנה פרטית: להוריד ולטעון כקובץ.
 - splat בודד אינו מעוגן גאוגרפית: מרוכז על הרצפה וממוקם ידנית ב-AR.
 
+## SOG מהמחשב
+- קובץ `.sog` אחד: דרך "בחירת קובץ".
+- תיקייה עם `meta.json` וקבצי webp: דרך "תיקיית SOG". היישום אורז אותה בזיכרון ל-.sog.
+- תיקיית LOD עם `lod-meta.json`: דרך "תיקיית SOG". הזרמה לפי מרחק, ולכן מתאימה לטלפון.
+- המרה מ-PLY (SplatTransform, Node.js):
+  - `npx @playcanvas/splat-transform scene.ply scene.sog`
+  - LOD: `npx @playcanvas/splat-transform scene.ply -d 25% half.ply` ואז `npx @playcanvas/splat-transform scene.ply -l 0 half.ply -l 1 lod/lod-meta.json`
+
 ## מה נבדק (19/12/2026, דפדפן מחשב, Intel Iris Xe)
 - שכבות splat של ArcGIS Online מוגשות כ-3D Tiles 1.1 עם KHR_gaussian_splatting + KHR_gaussian_splatting_compression_spz_2 (+ ESRI_crs).
 - Babylon.js 9.40 מפענח את האריחים ישירות (GaussianSplattingMesh), ו-3DTilesRendererJS מזרים אותם עם LOD. נבדק על שכבת Mantes-la-Jolie הציבורית של ESRI: ~206 אלף splats, 57 אריחים גלויים, אריח ראשון אחרי 4.5 שנ', בלי שגיאות.
