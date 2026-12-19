@@ -22,6 +22,8 @@ import '@babylonjs/core/Materials/PBR/pbrMaterial.js';
 import '@babylonjs/core/Loading/loadingScreen.js';
 import '@babylonjs/loaders/glTF/glTFFileLoader.js';
 import '@babylonjs/loaders/glTF/2.0/index.js';
+import '@babylonjs/loaders/SPLAT/splatFileLoader.js';
+import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
 import { registeredGLTFExtensions } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry.js';
 import { USDZExportAsync } from '@babylonjs/serializers/USDZ/usdzExporter.js';
 const MeshBuilder = { CreateBox, CreateCylinder, CreateTorus };
@@ -164,6 +166,78 @@ async function loadTiles(url) {
   cam.radius = r * 2.2; cam.target = Vector3.Zero(); cam.maxZ = r * 50;
 }
 
+// ---------- Splat בודד: קובץ מהמחשב או SuperSplat ----------
+let splatCont = null;
+function clearContent() {
+  if (S.tiles) { S.tiles.dispose(); S.tiles = null; }
+  if (splatCont) { splatCont.removeAllFromScene(); splatCont.dispose(); splatCont = null; }
+  if (testObj) testObj.setEnabled(false);
+  Object.assign(S, { firstTileMs: null, splats: 0, meshes: 0, ext: [], fpsSamples: [] });
+  ['d-dec', 'd-first', 'd-ll', 'd-ext', 'd-crs', 'd-ver'].forEach(i => $(i).textContent = '—');
+}
+// מזהה סצנה מקישור SuperSplat: /scene/<id>, /view?id=<id>, /s?id=<id>, או מזהה בלבד
+function superSplatId(v) {
+  const m = v.match(/superspl\.at\/(?:scene\/|view\?id=|s\?id=)([0-9a-f]{6,})/i) || v.match(/^([0-9a-f]{8})$/i);
+  return m ? m[1] : null;
+}
+const CDN = 'https://d28zzqy0iyovbz.cloudfront.net';
+async function resolveSuperSplat(id) {
+  // אתר SuperSplat לא מאפשר קריאה מאתר אחר, אבל קבצי הסצנה ב-CDN כן. מחפשים את הגרסה העדכנית.
+  const names = ['lod-meta.json', 'meta.json'];
+  const tries = [];
+  for (let v = 1; v <= 12; v++) for (const n of names) tries.push(`${CDN}/${id}/v${v}/${n}`);
+  const ok = await Promise.all(tries.map(u => fetch(u, { method: 'HEAD' }).then(r => r.ok ? u : null).catch(() => null)));
+  const found = ok.filter(Boolean);
+  if (!found.length) throw new Error('לא נמצאו קבצי סצנה ב-CDN של SuperSplat. אם הסצנה פרטית, הורידו אותה (Download) וטענו כקובץ.');
+  const ver = u => Number(u.match(/\/v(\d+)\//)[1]);
+  found.sort((a, b) => ver(b) - ver(a) || (a.includes('lod-meta') ? -1 : 1));
+  return found[0];
+}
+async function loadSplat(source, label) {
+  clearContent();
+  S.url = typeof source === 'string' ? source : `file:${source.name}`;
+  S.t0 = performance.now();
+  $('src-label').textContent = label; $('d-status').textContent = 'טוען…';
+  log(`טוען Splat: ${typeof source === 'string' ? source : source.name}`);
+  const ext = (typeof source === 'string' ? source.split('?')[0] : source.name).match(/\.[a-z0-9]+$/i)?.[0]?.toLowerCase();
+  try {
+    splatCont = await LoadAssetContainerAsync(source, scene, { pluginExtension: ext });
+  } catch (e) { log(`כשל בטעינת Splat: ${e.message || e}`, 'bad'); $('d-status').textContent = 'נכשל'; return; }
+  const root = new TransformNode('splat-root', scene); root.parent = world;
+  splatCont.addAllToScene();
+  for (const m of splatCont.meshes) if (!m.parent) m.parent = root;
+  splatCont.transformNodes.push(root);
+  S.firstTileMs = performance.now() - S.t0;
+  const gs = splatCont.meshes.filter(m => m instanceof GaussianSplattingMeshBase);
+  S.splats = gs.reduce((a, m) => a + (m.splatCount || 0), 0);
+  $('d-kind').textContent = `Gaussian Splat (${ext || '?'})`;
+  $('d-dec').textContent = gs.length ? 'כן – GaussianSplattingMesh נוצר' : 'לא נוצר splat';
+  $('d-first').textContent = `${(S.firstTileMs / 1000).toFixed(1)} שנ'`;
+  $('d-ll').textContent = 'ללא גאורפרנס (קובץ מקומי). מיקום ידני ב-AR';
+  $('d-status').textContent = 'נטען';
+  // מרכוז: מרכז אופקי בראשית, תחתית על הרצפה
+  root.computeWorldMatrix(true);
+  const { min, max } = root.getHierarchyBoundingVectors(true);
+  if (isFinite(min.x) && max.subtract(min).length() > 0) {
+    const c = min.add(max).scale(0.5);
+    root.position = new Vector3(-c.x, -min.y, -c.z);
+    cam.radius = Math.max(max.subtract(min).length() * 1.2, 1); cam.target = new Vector3(0, (max.y - min.y) / 2, 0); cam.maxZ = cam.radius * 50;
+  }
+  S.splatRoot = root;
+  log(`Splat נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
+}
+$('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) loadSplat(f, `קובץ מהמחשב: ${f.name}`); });
+$('ss-go').addEventListener('click', async () => {
+  const v = $('ss').value.trim(); if (!v) return;
+  try {
+    let url = v;
+    const id = superSplatId(v);
+    if (id) { log(`מחפש את סצנת SuperSplat ${id}…`); url = await resolveSuperSplat(id); log(`נמצא: ${url}`, 'ok'); }
+    await loadSplat(url, `SuperSplat: ${id || 'קישור ישיר'}`);
+  } catch (e) { log(e.message || String(e), 'bad'); }
+});
+$('flip').addEventListener('click', () => { if (S.splatRoot) { S.splatRoot.rotation.z += Math.PI; log('היפוך 180°'); } });
+
 // ---------- מדדים ----------
 setInterval(() => {
   const fps = engine.getFps();
@@ -289,9 +363,7 @@ $('ql').addEventListener('click', async () => {
 // ---------- טעינה ----------
 $('go').addEventListener('click', async () => {
   const u = $('url').value.trim(); if (!u) return;
-  if (S.tiles) { S.tiles.dispose(); S.tiles = null; }
-  Object.assign(S, { url: u, firstTileMs: null, splats: 0, meshes: 0, fpsSamples: [] });
-  ['d-dec', 'd-first', 'd-ll'].forEach(i => $(i).textContent = '—');
+  clearContent(); S.url = u;
   $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS';
   await loadTiles(u);
 });

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>אב-טיפוס WebAR – מבחן מנוע</title>
-<meta name="claude:search" content="אב-טיפוס WebAR שמציג שכבת 3D Tiles של ArcGIS, כולל Gaussian Splat, בתלת-ממד ובמציאות רבודה בדפדפן. המשתמש מדביק כתובת tileset.json, רואה אבחון של קידוד השכבה ומדדי ביצועים, ונכנס ל-AR ב-Android. ממשק עברי כהה עם תצוגת תלת-ממד גדולה ולוח מדדים.">
+<meta name="claude:search" content="אב-טיפוס WebAR שמציג שכבת 3D Tiles של ArcGIS, כולל Gaussian Splat, וגם קבצי splat מ-SuperSplat או מהמחשב, בתלת-ממד ובמציאות רבודה בדפדפן. המשתמש מדביק כתובת tileset.json, רואה אבחון של קידוד השכבה ומדדי ביצועים, ונכנס ל-AR ב-Android. ממשק עברי כהה עם תצוגת תלת-ממד גדולה ולוח מדדים.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 :root{color-scheme:dark;--bg:#16191c;--panel:#22272c;--ink:#eef1f3;--mute:#9aa4ad;--acc:#e8251a;--ok:#5cc98a;--line:#343b42}
@@ -61,7 +61,7 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 </div>
 <div>
   <section>
-    <h2>מקור הנתונים</h2>
+    <h2>שכבת ArcGIS (3D Tiles)</h2>
     <label for="url">כתובת tileset.json של שירות 3DTilesServer</label>
     <input id="url" type="url" placeholder="https://tiles.arcgis.com/.../3DTilesServer/tileset.json">
     <div class="row"><button class="pri" id="go">טעינה</button></div>
@@ -72,6 +72,16 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
     </div>
     <label for="err" style="display:block;margin-top:10px">errorTarget (פיקסלים; גבוה = פחות פירוט, מהיר יותר)</label>
     <input id="err" type="number" value="16" min="1" max="200">
+  </section>
+  <section>
+    <h2>Splat בודד: SuperSplat או קובץ מהמחשב</h2>
+    <label for="ss">קישור לסצנה ב-SuperSplat (superspl.at/scene/…) או כתובת ישירה לקובץ</label>
+    <input id="ss" type="url" placeholder="https://superspl.at/scene/xxxxxxxx">
+    <div class="row"><button class="pri" id="ss-go">טעינה מ-SuperSplat</button></div>
+    <label for="file" style="display:block;margin-top:10px">קובץ מהמחשב: PLY, SPLAT, SPZ או SOG</label>
+    <input id="file" type="file" accept=".ply,.splat,.spz,.sog" style="font:15px Heebo;margin-top:6px">
+    <div class="row"><button id="flip">היפוך 180° (אם המודל הפוך)</button></div>
+    <p class="note">קובץ splat בודד אינו מעוגן גאוגרפית. ב-AR ממקמים אותו ידנית.</p>
   </section>
   <section>
     <h2>AR</h2>
