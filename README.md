@@ -11,6 +11,11 @@
 3. "כניסה ל-AR" → כיוון לרצפה → "הצבה כאן" → קנה מידה 1:1 / 1:20 / 1:100 / 1:500.
 4. "העתקת דו"ח" מוציא FPS ממוצע ו-P5, זמן אריח ראשון, מספר splats ומשך סשן.
 
+## Splat בודד (נוסף 19/12/2026)
+- קובץ מהמחשב: PLY, SPLAT, SPZ, SOG (בורר קבצים).
+- קישור SuperSplat (superspl.at/scene/<id>): היישום מאתר את קבצי הסצנה ב-CDN של SuperSplat (d28zzqy0iyovbz.cloudfront.net/<id>/v<n>/lod-meta.json או meta.json) ומזרים SOG עם LOD. עובד לסצנות שפורסמו (Published). סצנה פרטית: להוריד ולטעון כקובץ.
+- splat בודד אינו מעוגן גאוגרפית: מרוכז על הרצפה וממוקם ידנית ב-AR.
+
 ## מה נבדק (19/12/2026, דפדפן מחשב, Intel Iris Xe)
 - שכבות splat של ArcGIS Online מוגשות כ-3D Tiles 1.1 עם KHR_gaussian_splatting + KHR_gaussian_splatting_compression_spz_2 (+ ESRI_crs).
 - Babylon.js 9.40 מפענח את האריחים ישירות (GaussianSplattingMesh), ו-3DTilesRendererJS מזרים אותם עם LOD. נבדק על שכבת Mantes-la-Jolie הציבורית של ESRI: ~206 אלף splats, 57 אריחים גלויים, אריח ראשון אחרי 4.5 שנ', בלי שגיאות.
