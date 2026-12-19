@@ -215,19 +215,22 @@ async function loadSplat(source, label) {
   $('d-first').textContent = `${(S.firstTileMs / 1000).toFixed(1)} שנ'`;
   $('d-ll').textContent = 'ללא גאורפרנס (קובץ מקומי). מיקום ידני ב-AR';
   $('d-status').textContent = 'נטען';
-  // מרכוז: מרכז אופקי בראשית, תחתית על הרצפה. לסצנת LOD לוקחים את התיבה מ-lod-meta.json
-  let min = null, max = null;
-  if (typeof source === 'string' && /lod-meta\.json$/i.test(source.split('?')[0])) {
-    try { const b = (await (await fetch(source)).json()).tree?.bound; if (b) { min = Vector3.FromArray(b.min); max = Vector3.FromArray(b.max); } } catch {}
-  }
-  if (!min) { root.computeWorldMatrix(true); ({ min, max } = root.getHierarchyBoundingVectors(true)); }
-  const ok = v => v && [v.x, v.y, v.z].every(Number.isFinite);
-  if (ok(min) && ok(max) && max.subtract(min).length() > 0) {
+  // מרכוז: מרכז אופקי בראשית, תחתית על הרצפה (לפי תיבות העולם של רשתות ה-splat, אחרי המרת הצירים של הטוען)
+  const frame = () => {
+    root.position.setAll(0); root.computeWorldMatrix(true);
+    let min = new Vector3(Infinity, Infinity, Infinity), max = min.scale(-1);
+    for (const m of gs) { m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox; min = Vector3.Minimize(min, bb.minimumWorld); max = Vector3.Maximize(max, bb.maximumWorld); }
+    const ok = v => [v.x, v.y, v.z].every(Number.isFinite);
+    if (!ok(min) || !ok(max) || max.subtract(min).length() === 0) return false;
     const c = min.add(max).scale(0.5), size = max.subtract(min).length();
     root.position = new Vector3(-c.x, -min.y, -c.z);
-    cam.radius = Math.max(size * 1.5, 0.5); cam.target = new Vector3(0, (max.y - min.y) / 2, 0); cam.maxZ = cam.radius * 100; cam.minZ = cam.radius / 1000;
-    $('d-ll').textContent = `ללא גאורפרנס. גודל התיבה: ${size.toFixed(2)} יחידות`;
-  } else log('לא ניתן לחשב גבולות למרכוז; המודל מוצג במקומו המקורי', 'bad');
+    cam.target = new Vector3(0, (max.y - min.y) / 2, 0); cam.radius = Math.max(size * 1.5, 0.3);
+    cam.minZ = cam.radius / 1000; cam.maxZ = cam.radius * 100;
+    $('d-ll').textContent = `ללא גאורפרנס. אלכסון התיבה: ${size.toFixed(2)} יחידות (בדרך כלל מטרים)`;
+    return true;
+  };
+  if (!frame()) setTimeout(() => { if (!frame()) log('לא ניתן לחשב גבולות למרכוז', 'bad'); }, 2500);
+  else setTimeout(frame, 2500);
   S.splatRoot = root;
   log(`Splat נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
 }
