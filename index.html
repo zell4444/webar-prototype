@@ -96,8 +96,9 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
   </section>
   <section>
     <h2>AR</h2>
-    <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button class="pri" id="lite" hidden>AR קליל (iPhone)</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
+    <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button class="pri" id="e8w" hidden>AR עם מעקב (8th Wall)</button><button class="pri" id="lite" hidden>AR קליל (iPhone)</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
     <p class="note" id="ar-note">ב-AR: כוונו לרצפה, הקישו "הצבה כאן", ובחרו קנה מידה.</p>
+    <p class="note">AR עם מעקב: מנוע SLAM של 8th Wall, המודל נעוץ במקום גם כשהולכים. SLAM: 8th Wall Engine © Niantic Spatial, Inc., ברישיון <a href="https://github.com/8thwall/engine/blob/main/LICENSE" style="color:inherit">XR Engine License Agreement</a>, ניתן כפי שהוא, ללא אחריות.</p>
     <p class="note">AR קליל: המצלמה ברקע והמודל מעליה, מסתובב לפי כיוון הטלפון. המודל לא נעוץ ברצפה, ולכן כשהולכים הוא זז יחד עם המשתמש.</p>
   </section>
   <section>
@@ -121,12 +122,13 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
 </div>
 </main>
 <div id="xrui" hidden>
+  <div class="stat" style="font-size:12px;opacity:.8">SLAM: 8th Wall Engine © Niantic Spatial, Inc. (XR Engine License)</div>
   <div class="stat">FPS <b id="x-fps"></b> · קנה מידה <b id="scl">1:1</b></div>
   <div class="row"><button class="pri" id="place" disabled>הצבה כאן</button><button id="replace">מיקום מחדש</button><button id="exit">יציאה</button></div>
   <div class="row"><button data-s="1">1:1</button><button data-s="20">1:20</button><button data-s="100">1:100</button><button data-s="500">1:500</button></div>
   <div class="row"><button data-d="-1">קרוב יותר</button><button data-d="1">רחוק יותר</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>

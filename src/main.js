@@ -4,6 +4,9 @@ import { Engine } from '@babylonjs/core/Engines/engine.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
 import { DeviceOrientationCamera } from '@babylonjs/core/Cameras/deviceOrientationCamera.js';
+import { FreeCamera } from '@babylonjs/core/Cameras/freeCamera.js';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
+import { Observable } from '@babylonjs/core/Misc/observable.js';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
 import { Vector3, Matrix, Quaternion } from '@babylonjs/core/Maths/math.vector.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
@@ -392,7 +395,7 @@ async function setupXR() {
       ? 'ב-iPhone אין WebXR AR ב-Safari. מוצגת תצוגת תלת-ממד; ל-AR של אובייקט הבדיקה השתמשו ב-Quick Look.'
       : 'הדפדפן לא תומך ב-WebXR immersive-ar. בדקו ב-Chrome ל-Android עם ARCore, בכתובת HTTPS.';
     if (ios) $('ql').hidden = false;
-    if (navigator.mediaDevices?.getUserMedia) $('lite').hidden = false;
+    if (navigator.mediaDevices?.getUserMedia) { $('lite').hidden = false; $('e8w').hidden = false; }
     return;
   }
   const xr = await WebXRDefaultExperience.CreateAsync(scene, { disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disablePointerSelection: true });
@@ -458,25 +461,54 @@ document.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', (
 // ---------- AR קליל (בלי WebXR, למשל iPhone): מצלמה ברקע + חיישני תנועה ----------
 // המודל לא נעוץ ברצפה: הוא מסתובב לפי כיוון הטלפון, אבל לא מזהה תזוזה של המשתמש.
 const L = { on: false, stream: null, cam: null, dist: 3 };
-async function liteStart() {
+// מנוע 8th Wall (SLAM בינארי של Niantic Spatial, רישיון XR Engine License Agreement) נטען רק בלחיצה
+const XR8_SRC = 'https://cdn.jsdelivr.net/npm/@8thwall/engine-binary@1.0.0/dist/xr.js';
+function loadXR8() {
+  if (window.XR8) return Promise.resolve(window.XR8);
+  window.BABYLON = window.BABYLON || { Matrix, Observable, Quaternion, Vector3, VertexData };
+  return new Promise((res, rej) => {
+    window.addEventListener('xrloaded', () => res(window.XR8), { once: true });
+    const sc = document.createElement('script');
+    sc.src = XR8_SRC; sc.async = true; sc.crossOrigin = 'anonymous'; sc.setAttribute('data-preload-chunks', 'slam');
+    sc.onerror = () => rej(new Error('טעינת מנוע 8th Wall נכשלה'));
+    document.head.appendChild(sc);
+    setTimeout(() => window.XR8 ? res(window.XR8) : rej(new Error('מנוע 8th Wall לא נטען תוך 30 שנ\'')), 30000);
+  });
+}
+async function liteStart(kind = 'lite') {
   try {
     if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
       const r = await DeviceOrientationEvent.requestPermission();
       if (r !== 'granted') { log('לא ניתנה הרשאה לחיישני התנועה', 'bad'); return; }
     }
-    L.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+    if (kind === 'lite') L.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
   } catch (e) { log(`אין גישה למצלמה או לחיישנים: ${e.message || e}`, 'bad'); return; }
-  const v = $('vid'); v.srcObject = L.stream; await v.play().catch(() => {});
-  document.body.classList.add('lite'); $('xrui').hidden = false; $('place').disabled = false; $('place').textContent = 'הצבה מולי';
+  L.kind = kind;
+  if (kind === 'lite') { const v = $('vid'); v.srcObject = L.stream; await v.play().catch(() => {}); }
+  document.body.classList.add('lite'); if (kind === '8w') document.body.classList.add('e8w');
+  $('xrui').hidden = false; $('place').disabled = false; $('place').textContent = 'הצבה מולי';
   scene.clearColor = new Color4(0, 0, 0, 0);
-  L.cam = new DeviceOrientationCamera('lite', new Vector3(0, 1.6, 0), scene);
-  L.cam.minZ = 0.05; L.cam.maxZ = 5000; L.cam.fov = 1.0;
-  L.cam.attachControl(canvas, true);
-  scene.activeCamera = L.cam;
+  if (kind === '8w') {
+    $('src-label').textContent = 'טוען מנוע 8th Wall…';
+    let XR8;
+    try { XR8 = await loadXR8(); } catch (e) { log(e.message, 'bad'); document.body.classList.remove('lite', 'e8w'); $('xrui').hidden = true; return; }
+    L.cam = new FreeCamera('e8w', new Vector3(0, 1.6, 0), scene);
+    L.cam.minZ = 0.05; L.cam.maxZ = 5000;
+    scene.activeCamera = L.cam;
+    L.beh = XR8.Babylonjs.xrCameraBehavior({ allowedDevices: XR8.XrConfig.device().ANY }, {});
+    L.cam.addBehavior(L.beh);
+    $('src-label').textContent = 'AR עם מעקב (8th Wall). זוזו מעט עם הטלפון לכיול.';
+    log('8th Wall: SLAM הופעל', 'ok');
+  } else {
+    L.cam = new DeviceOrientationCamera('lite', new Vector3(0, 1.6, 0), scene);
+    L.cam.minZ = 0.05; L.cam.maxZ = 5000; L.cam.fov = 1.0;
+    L.cam.attachControl(canvas, true);
+    scene.activeCamera = L.cam;
+    log('AR קליל התחיל (מצלמה + חיישני תנועה)', 'ok');
+  }
   L.on = true; S.mode = 'AR'; S.sessionStart = performance.now(); S.arFps = [];
   engine.resize();
-  setTimeout(litePlace, 600);   // אחרי קריאת החיישן הראשונה
-  log('AR קליל התחיל (מצלמה + חיישני תנועה)', 'ok');
+  setTimeout(litePlace, kind === '8w' ? 2500 : 600);
 }
 function litePlace() {
   if (!L.on) return;
@@ -488,13 +520,15 @@ function litePlace() {
 }
 function liteStop() {
   L.on = false; L.stream?.getTracks().forEach(t => t.stop()); L.stream = null;
-  document.body.classList.remove('lite'); $('xrui').hidden = true; $('place').textContent = 'הצבה כאן';
+  if (L.beh) { try { L.cam.removeBehavior(L.beh); } catch {} L.beh = null; scene.autoClear = true; }
+  document.body.classList.remove('lite', 'e8w'); $('xrui').hidden = true; $('place').textContent = 'הצבה כאן';
   scene.activeCamera = cam; L.cam?.dispose(); L.cam = null;
   scene.clearColor = new Color4(0.09, 0.1, 0.11, 1); S.mode = '3D';
   world.position.setAll(0); world.rotationQuaternion = null; world.rotation.setAll(0); setScale(1);
   log(`AR קליל הסתיים אחרי ${$('m-sess').textContent}`); S.sessionStart = 0; engine.resize();
 }
-$('lite').addEventListener('click', liteStart);
+$('lite').addEventListener('click', () => liteStart('lite'));
+$('e8w').addEventListener('click', () => liteStart('8w'));
 document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { L.dist = Math.max(0.5, L.dist + Number(b.dataset.d)); litePlace(); }));
 
 // ---------- iOS: Quick Look לאובייקט הבדיקה ----------
