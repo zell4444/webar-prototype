@@ -35,7 +35,12 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .ok{color:var(--ok)}.bad{color:#ff8a80}
 #rep{white-space:pre-wrap;font-size:13px;direction:rtl}
 .note{font-size:14px;color:var(--mute);margin:6px 0 0}
-#xrui{position:fixed;inset:auto 0 0 0;padding:12px;background:#000c;color:#fff;font:15px Heebo;direction:rtl}
+#vid{display:none}
+body.lite #vid{display:block;position:fixed;inset:0;width:100vw;height:100dvh;object-fit:cover;z-index:0;background:#000}
+body.lite #view{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;background:transparent;z-index:1}
+body.lite #src-label{top:calc(10px + env(safe-area-inset-top))}
+body.lite header,body.lite main>div:last-child,body.lite main>div>section{display:none}
+#xrui{z-index:2;position:fixed;inset:auto 0 0 0;padding:12px;background:#000c;color:#fff;font:15px Heebo;direction:rtl}
 #xrui .row{margin:6px 0 0}
 #xrui .stat{font-size:14px}
 </style>
@@ -48,6 +53,7 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 <p id="framed" hidden style="max-width:1240px;margin:0 auto 8px;padding:10px 16px;background:#e8251a;color:#fff;border-radius:8px">בתצוגה הזו בתוך Claude הדפדפן חוסם גישה ל-ArcGIS ול-WebXR, ולכן מוצג רק אובייקט הבדיקה. הבדיקה האמיתית רצה מאותם קבצים בכתובת HTTPS עצמאית.</p>
 <main>
 <div>
+  <video id="vid" playsinline muted autoplay></video>
   <div id="view"><canvas id="c" aria-label="תצוגת תלת-ממד"></canvas><span id="src-label">טוען…</span></div>
   <section style="margin-top:12px">
     <h2>מדדים חיים</h2>
@@ -90,8 +96,9 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
   </section>
   <section>
     <h2>AR</h2>
-    <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
+    <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button class="pri" id="lite" hidden>AR קליל (iPhone)</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
     <p class="note" id="ar-note">ב-AR: כוונו לרצפה, הקישו "הצבה כאן", ובחרו קנה מידה.</p>
+    <p class="note">AR קליל: המצלמה ברקע והמודל מעליה, מסתובב לפי כיוון הטלפון. המודל לא נעוץ ברצפה, ולכן כשהולכים הוא זז יחד עם המשתמש.</p>
   </section>
   <section>
     <h2>אבחון השכבה</h2>
@@ -117,8 +124,9 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
   <div class="stat">FPS <b id="x-fps"></b> · קנה מידה <b id="scl">1:1</b></div>
   <div class="row"><button class="pri" id="place" disabled>הצבה כאן</button><button id="replace">מיקום מחדש</button><button id="exit">יציאה</button></div>
   <div class="row"><button data-s="1">1:1</button><button data-s="20">1:20</button><button data-s="100">1:100</button><button data-s="500">1:500</button></div>
+  <div class="row"><button data-d="-1">קרוב יותר</button><button data-d="1">רחוק יותר</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

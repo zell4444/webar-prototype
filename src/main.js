@@ -3,6 +3,7 @@
 import { Engine } from '@babylonjs/core/Engines/engine.js';
 import { Scene } from '@babylonjs/core/scene.js';
 import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
+import { DeviceOrientationCamera } from '@babylonjs/core/Cameras/deviceOrientationCamera.js';
 import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
 import { Vector3, Matrix, Quaternion } from '@babylonjs/core/Maths/math.vector.js';
 import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
@@ -391,6 +392,7 @@ async function setupXR() {
       ? 'ב-iPhone אין WebXR AR ב-Safari. מוצגת תצוגת תלת-ממד; ל-AR של אובייקט הבדיקה השתמשו ב-Quick Look.'
       : 'הדפדפן לא תומך ב-WebXR immersive-ar. בדקו ב-Chrome ל-Android עם ARCore, בכתובת HTTPS.';
     if (ios) $('ql').hidden = false;
+    if (navigator.mediaDevices?.getUserMedia) $('lite').hidden = false;
     return;
   }
   const xr = await WebXRDefaultExperience.CreateAsync(scene, { disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disablePointerSelection: true });
@@ -444,14 +446,56 @@ $('ar').addEventListener('click', async () => {
   try { await S.xr.baseExperience.enterXRAsync('immersive-ar', 'local-floor', undefined, { optionalFeatures: ['hit-test', 'anchors', 'dom-overlay', 'depth-sensing', 'light-estimation'] }); }
   catch (e) { log(`כניסה ל-AR נכשלה: ${e.message}`, 'bad'); }
 });
-$('place').addEventListener('click', place);
-$('replace').addEventListener('click', () => { S.placed = false; world.setEnabled(false); log('מיקום מחדש'); });
-$('exit').addEventListener('click', () => S.xr?.baseExperience.exitXRAsync());
+$('place').addEventListener('click', () => L.on ? litePlace() : place());
+$('replace').addEventListener('click', () => { if (L.on) { litePlace(); return; } S.placed = false; world.setEnabled(false); log('מיקום מחדש'); });
+$('exit').addEventListener('click', () => L.on ? liteStop() : S.xr?.baseExperience.exitXRAsync());
 document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => setScale(1 / Number(b.dataset.s))));
 document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
   world.rotationQuaternion = (world.rotationQuaternion || Quaternion.Identity()).multiply(Quaternion.FromEulerAngles(0, Number(b.dataset.r) * Math.PI / 180, 0));
 }));
 document.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { world.position.y += Number(b.dataset.h); }));
+
+// ---------- AR קליל (בלי WebXR, למשל iPhone): מצלמה ברקע + חיישני תנועה ----------
+// המודל לא נעוץ ברצפה: הוא מסתובב לפי כיוון הטלפון, אבל לא מזהה תזוזה של המשתמש.
+const L = { on: false, stream: null, cam: null, dist: 3 };
+async function liteStart() {
+  try {
+    if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      const r = await DeviceOrientationEvent.requestPermission();
+      if (r !== 'granted') { log('לא ניתנה הרשאה לחיישני התנועה', 'bad'); return; }
+    }
+    L.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch (e) { log(`אין גישה למצלמה או לחיישנים: ${e.message || e}`, 'bad'); return; }
+  const v = $('vid'); v.srcObject = L.stream; await v.play().catch(() => {});
+  document.body.classList.add('lite'); $('xrui').hidden = false; $('place').disabled = false; $('place').textContent = 'הצבה מולי';
+  scene.clearColor = new Color4(0, 0, 0, 0);
+  L.cam = new DeviceOrientationCamera('lite', new Vector3(0, 1.6, 0), scene);
+  L.cam.minZ = 0.05; L.cam.maxZ = 5000; L.cam.fov = 1.0;
+  L.cam.attachControl(canvas, true);
+  scene.activeCamera = L.cam;
+  L.on = true; S.mode = 'AR'; S.sessionStart = performance.now(); S.arFps = [];
+  engine.resize();
+  setTimeout(litePlace, 600);   // אחרי קריאת החיישן הראשונה
+  log('AR קליל התחיל (מצלמה + חיישני תנועה)', 'ok');
+}
+function litePlace() {
+  if (!L.on) return;
+  const f = L.cam.getDirection(Vector3.Forward(scene.useRightHandedSystem)); f.y = 0;
+  if (f.length() < 1e-3) f.set(0, 0, -1); f.normalize();
+  world.position = new Vector3(f.x * L.dist, 0, f.z * L.dist);
+  world.rotationQuaternion = Quaternion.FromEulerAngles(0, Math.atan2(f.x, f.z), 0);
+  world.setEnabled(true);
+}
+function liteStop() {
+  L.on = false; L.stream?.getTracks().forEach(t => t.stop()); L.stream = null;
+  document.body.classList.remove('lite'); $('xrui').hidden = true; $('place').textContent = 'הצבה כאן';
+  scene.activeCamera = cam; L.cam?.dispose(); L.cam = null;
+  scene.clearColor = new Color4(0.09, 0.1, 0.11, 1); S.mode = '3D';
+  world.position.setAll(0); world.rotationQuaternion = null; world.rotation.setAll(0); setScale(1);
+  log(`AR קליל הסתיים אחרי ${$('m-sess').textContent}`); S.sessionStart = 0; engine.resize();
+}
+$('lite').addEventListener('click', liteStart);
+document.querySelectorAll('[data-d]').forEach(b => b.addEventListener('click', () => { L.dist = Math.max(0.5, L.dist + Number(b.dataset.d)); litePlace(); }));
 
 // ---------- iOS: Quick Look לאובייקט הבדיקה ----------
 $('ql').addEventListener('click', async () => {
