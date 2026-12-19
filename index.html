@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>אב-טיפוס WebAR – מבחן מנוע</title>
+<meta name="claude:search" content="אב-טיפוס WebAR שמציג שכבת 3D Tiles של ArcGIS, כולל Gaussian Splat, בתלת-ממד ובמציאות רבודה בדפדפן. המשתמש מדביק כתובת tileset.json, רואה אבחון של קידוד השכבה ומדדי ביצועים, ונכנס ל-AR ב-Android. ממשק עברי כהה עם תצוגת תלת-ממד גדולה ולוח מדדים.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#16191c;--panel:#22272c;--ink:#eef1f3;--mute:#9aa4ad;--acc:#e8251a;--ok:#5cc98a;--line:#343b42}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Heebo,system-ui,sans-serif}
+header{padding:14px 16px 8px;max-width:1240px;margin:auto}
+h1{font-size:clamp(24px,4vw,36px);line-height:1.1;margin:0 0 4px}
+header p{margin:0;color:var(--mute)}
+main{max-width:1240px;margin:auto;padding:8px 16px 24px;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:16px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;max-height:70vh;width:100%}
+#c{width:100%;height:100%;display:block;touch-action:none;outline:none}
+#src-label{position:absolute;top:10px;inset-inline-start:10px;background:#000a;padding:4px 10px;border-radius:6px;font-size:14px}
+section{background:var(--panel);border-radius:10px;padding:14px;margin-bottom:12px}
+h2{font-size:17px;margin:0 0 8px}
+label{font-size:14px;color:var(--mute)}
+input[type=url],input[type=number]{width:100%;font:16px Heebo;padding:10px;border-radius:8px;border:1px solid var(--line);background:#111;color:var(--ink);direction:ltr}
+button{font:600 15px Heebo;min-height:44px;padding:8px 14px;border-radius:8px;border:0;background:#3a434c;color:var(--ink);cursor:pointer}
+button.pri{background:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.big{font-size:44px;font-weight:700;line-height:1}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:0;font-size:14px}
+dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
+#log{list-style:none;margin:0;padding:0;font-size:13px;max-height:180px;overflow:auto;direction:rtl}
+#log li{padding:2px 0;border-bottom:1px solid var(--line)}
+.ok{color:var(--ok)}.bad{color:#ff8a80}
+#rep{white-space:pre-wrap;font-size:13px;direction:rtl}
+.note{font-size:14px;color:var(--mute);margin:6px 0 0}
+#xrui{position:fixed;inset:auto 0 0 0;padding:12px;background:#000c;color:#fff;font:15px Heebo;direction:rtl}
+#xrui .row{margin:6px 0 0}
+#xrui .stat{font-size:14px}
+</style>
+</head>
+<body>
+<header>
+<h1>אב-טיפוס WebAR: מבחן מנוע Babylon.js</h1>
+<p>קריאה ישירה של שכבת 3D Tiles מ-ArcGIS Online (כולל Gaussian Splat), תצוגת תלת-ממד ו-AR ב-WebXR. ממשק לבדיקה, לא חוויית מבקר.</p>
+</header>
+<p id="framed" hidden style="max-width:1240px;margin:0 auto 8px;padding:10px 16px;background:#e8251a;color:#fff;border-radius:8px">בתצוגה הזו בתוך Claude הדפדפן חוסם גישה ל-ArcGIS ול-WebXR, ולכן מוצג רק אובייקט הבדיקה. הבדיקה האמיתית רצה מאותם קבצים בכתובת HTTPS עצמאית.</p>
+<main>
+<div>
+  <div id="view"><canvas id="c" aria-label="תצוגת תלת-ממד"></canvas><span id="src-label">טוען…</span></div>
+  <section style="margin-top:12px">
+    <h2>מדדים חיים</h2>
+    <div class="row" style="justify-content:space-between;align-items:end">
+      <div><div class="big" id="m-fps">—</div><label>FPS</label></div>
+      <div><div style="font-size:22px;font-weight:700" id="m-splats">—</div><label>splats טעונים</label></div>
+      <div><div style="font-size:22px;font-weight:700" id="m-sess">0:00</div><label>משך סשן AR</label></div>
+    </div>
+    <p class="note" id="m-tiles">—</p>
+  </section>
+</div>
+<div>
+  <section>
+    <h2>מקור הנתונים</h2>
+    <label for="url">כתובת tileset.json של שירות 3DTilesServer</label>
+    <input id="url" type="url" placeholder="https://tiles.arcgis.com/.../3DTilesServer/tileset.json">
+    <div class="row"><button class="pri" id="go">טעינה</button></div>
+    <p class="note">דוגמאות ציבוריות של ESRI (לא חוקוק), לבדיקת המנוע:</p>
+    <div class="row">
+      <button data-u="https://tiles.arcgis.com/tiles/uujCiiEZAflDbdxE/arcgis/rest/services/Collégiale_Mantes_la_Jolie_Drone_3D_Gaussian_Splat/3DTilesServer/tileset.json">כנסייה, Mantes (splat)</button>
+      <button data-u="https://tiles.arcgis.com/tiles/uujCiiEZAflDbdxE/arcgis/rest/services/Alcatraz_Drone_3D_GaussianSplat/3DTilesServer/tileset.json">אלקטרז (splat)</button>
+    </div>
+    <label for="err" style="display:block;margin-top:10px">errorTarget (פיקסלים; גבוה = פחות פירוט, מהיר יותר)</label>
+    <input id="err" type="number" value="16" min="1" max="200">
+  </section>
+  <section>
+    <h2>AR</h2>
+    <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
+    <p class="note" id="ar-note">ב-AR: כוונו לרצפה, הקישו "הצבה כאן", ובחרו קנה מידה.</p>
+  </section>
+  <section>
+    <h2>אבחון השכבה</h2>
+    <dl>
+      <dt>תמיכת המנוע</dt><dd id="d-eng">—</dd>
+      <dt>מצב</dt><dd id="d-status">—</dd>
+      <dt>WebXR AR</dt><dd id="d-xr">—</dd>
+      <dt>סוג</dt><dd id="d-kind">—</dd>
+      <dt>3D Tiles</dt><dd id="d-ver">—</dd>
+      <dt>הרחבות</dt><dd id="d-ext">—</dd>
+      <dt>ESRI_crs</dt><dd id="d-crs">—</dd>
+      <dt>מרכז</dt><dd id="d-ll">—</dd>
+      <dt>פוענח?</dt><dd id="d-dec">—</dd>
+      <dt>אריח ראשון</dt><dd id="d-first">—</dd>
+    </dl>
+    <div class="row"><button id="copy">העתקת דו"ח</button></div>
+    <div id="rep"></div>
+  </section>
+  <section><h2>יומן</h2><ul id="log"></ul></section>
+</div>
+</main>
+<div id="xrui" hidden>
+  <div class="stat">FPS <b id="x-fps"></b> · קנה מידה <b id="scl">1:1</b></div>
+  <div class="row"><button class="pri" id="place" disabled>הצבה כאן</button><button id="replace">מיקום מחדש</button><button id="exit">יציאה</button></div>
+  <div class="row"><button data-s="1">1:1</button><button data-s="20">1:20</button><button data-s="100">1:100</button><button data-s="500">1:500</button></div>
+  <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

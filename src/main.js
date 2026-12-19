@@ -1,0 +1,312 @@
+// אב-טיפוס WebAR – מבחן מנוע B (Babylon.js + 3DTilesRendererJS)
+// קורא שירות 3D Tiles של ArcGIS (3DTilesServer/tileset.json) ישירות, כולל שכבות Gaussian Splat.
+import { Engine } from '@babylonjs/core/Engines/engine.js';
+import { Scene } from '@babylonjs/core/scene.js';
+import { ArcRotateCamera } from '@babylonjs/core/Cameras/arcRotateCamera.js';
+import { HemisphericLight } from '@babylonjs/core/Lights/hemisphericLight.js';
+import { Vector3, Matrix, Quaternion } from '@babylonjs/core/Maths/math.vector.js';
+import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
+import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
+import { CreateBox } from '@babylonjs/core/Meshes/Builders/boxBuilder.js';
+import { CreateCylinder } from '@babylonjs/core/Meshes/Builders/cylinderBuilder.js';
+import { CreateTorus } from '@babylonjs/core/Meshes/Builders/torusBuilder.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { WebXRDefaultExperience } from '@babylonjs/core/XR/webXRDefaultExperience.js';
+import { WebXRHitTest } from '@babylonjs/core/XR/features/WebXRHitTest.js';
+import { WebXRAnchorSystem } from '@babylonjs/core/XR/features/WebXRAnchorSystem.js';
+import { WebXRDomOverlay } from '@babylonjs/core/XR/features/WebXRDOMOverlay.js';
+import { WebXRState } from '@babylonjs/core/XR/webXRTypes.js';
+import { GaussianSplattingMeshBase } from '@babylonjs/core/Meshes/GaussianSplatting/gaussianSplattingMeshBase.js';
+import '@babylonjs/core/Meshes/GaussianSplatting/gaussianSplattingMesh.js';
+import '@babylonjs/core/Materials/PBR/pbrMaterial.js';
+import '@babylonjs/core/Loading/loadingScreen.js';
+import '@babylonjs/loaders/glTF/glTFFileLoader.js';
+import '@babylonjs/loaders/glTF/2.0/index.js';
+import { registeredGLTFExtensions } from '@babylonjs/loaders/glTF/2.0/glTFLoaderExtensionRegistry.js';
+import { USDZExportAsync } from '@babylonjs/serializers/USDZ/usdzExporter.js';
+const MeshBuilder = { CreateBox, CreateCylinder, CreateTorus };
+import { TilesRenderer } from '3d-tiles-renderer/babylonjs';
+
+const $ = id => document.getElementById(id);
+const log = (msg, kind = '') => {
+  const li = document.createElement('li');
+  li.textContent = `${new Date().toLocaleTimeString('he-IL')}  ${msg}`;
+  if (kind) li.className = kind;
+  $('log').prepend(li);
+  console.log('[webar]', msg);
+};
+
+// ---------- מנוע וסצנה ----------
+const canvas = $('c');
+const engine = new Engine(canvas, true, { preserveDrawingBuffer: false, stencil: true, xrCompatible: true });
+const scene = new Scene(engine);
+scene.useRightHandedSystem = true;               // נדרש ע"י 3DTilesRendererJS
+scene.clearColor = new Color4(0.09, 0.1, 0.11, 1);
+const cam = new ArcRotateCamera('cam', -Math.PI / 2, 1.1, 8, Vector3.Zero(), scene);
+cam.attachControl(canvas, true);
+cam.minZ = 0.05; cam.maxZ = 20000; cam.wheelDeltaPercentage = 0.02; cam.pinchDeltaPercentage = 0.004;
+new HemisphericLight('h', new Vector3(0, 1, 0), scene).intensity = 1.1;
+
+// world = שורש התוכן; בזמן AR מזיזים/מסובבים/משנים קנה מידה רק אותו
+const world = new TransformNode('world', scene);
+
+// ---------- אובייקט בדיקה (מודל דמה, לא חוקוק) ----------
+function buildTestObject() {
+  const root = new TransformNode('test', scene);
+  root.parent = world;
+  const m1 = new StandardMaterial('m1', scene); m1.diffuseColor = new Color3(0.85, 0.55, 0.2);
+  const m2 = new StandardMaterial('m2', scene); m2.diffuseColor = new Color3(0.9, 0.9, 0.9);
+  const cube = MeshBuilder.CreateBox('cube1m', { size: 1 }, scene);
+  cube.material = m1; cube.position.y = 0.5; cube.parent = root;
+  const bar = MeshBuilder.CreateBox('bar1m', { width: 1, height: 0.02, depth: 0.05 }, scene);
+  bar.material = m2; bar.position.set(0, 0.01, 0.9); bar.parent = root;
+  const north = MeshBuilder.CreateCylinder('north', { height: 0.3, diameterTop: 0, diameterBottom: 0.12 }, scene);
+  north.material = m2; north.rotation.x = -Math.PI / 2; north.position.set(0, 0.06, -0.9); north.parent = root;
+  return root;
+}
+let testObj = null;
+
+// ---------- מצב ----------
+const P = new URLSearchParams(location.search);
+const S = { url: P.get('tiles') || '', tiles: null, t0: 0, firstTileMs: null, splats: 0, meshes: 0,
+  ext: [], latlon: null, mode: '3D', placed: false, scale: 1, xr: null, sessionStart: 0,
+  fpsSamples: [], arFps: [] };
+
+// ---------- ניתוח tileset (אבחון קידוד) ----------
+async function inspectTileset(url) {
+  const r = await fetch(url); if (!r.ok) throw new Error(`HTTP ${r.status} בקריאת tileset.json`);
+  const ts = await r.json();
+  const cg = ts.extensions?.['3DTILES_content_gltf'] || {};
+  S.ext = [...new Set([...(ts.extensionsUsed || []), ...(cg.extensionsUsed || []), ...(cg.extensionsRequired || [])])];
+  const crs = ts.extensions?.ESRI_crs;
+  $('d-ver').textContent = ts.asset?.version || 'אין מידע';
+  $('d-ext').textContent = S.ext.join(', ') || 'אין';
+  $('d-crs').textContent = crs ? `wkid ${crs.wkid ?? '?'} / vcs ${crs.vcsWkid ?? '?'}` : 'אין מידע';
+  const isSplat = S.ext.some(e => e.startsWith('KHR_gaussian_splatting'));
+  $('d-kind').textContent = isSplat ? 'Gaussian Splat (KHR_gaussian_splatting)' : 'Mesh / אחר';
+  return ts;
+}
+
+// מרכז ה-root ב-ECEF ומעבר למערכת מקומית ENU (X=מזרח, Y=מעלה, -Z=צפון)
+function enuFromTileset(ts) {
+  const bv = ts.root?.boundingVolume; let c;
+  if (bv?.box) c = new Vector3(bv.box[0], bv.box[1], bv.box[2]);
+  else if (bv?.sphere) c = new Vector3(bv.sphere[0], bv.sphere[1], bv.sphere[2]);
+  else if (bv?.region) {
+    const [w, s, e, n, h0, h1] = bv.region; const lon = (w + e) / 2, lat = (s + n) / 2, h = (h0 + h1) / 2;
+    const a = 6378137, f = 1 / 298.257223563, e2 = f * (2 - f), N = a / Math.sqrt(1 - e2 * Math.sin(lat) ** 2);
+    c = new Vector3((N + h) * Math.cos(lat) * Math.cos(lon), (N + h) * Math.cos(lat) * Math.sin(lon), (N * (1 - e2) + h) * Math.sin(lat));
+  } else return null;
+  if (ts.root.transform && !bv.region) {
+    const t = Matrix.FromArray(ts.root.transform); c = Vector3.TransformCoordinates(c, t);
+  }
+  if (c.length() < 1e6) return { c, local: true };   // tileset מקומי, לא גאוצנטרי
+  // קו רוחב גאודטי (Bowring)
+  const a = 6378137, f = 1 / 298.257223563, b = a * (1 - f), e2 = f * (2 - f), ep2 = (a * a - b * b) / (b * b);
+  const p = Math.hypot(c.x, c.y), th = Math.atan2(c.z * a, p * b);
+  const lon = Math.atan2(c.y, c.x);
+  const lat = Math.atan2(c.z + ep2 * b * Math.sin(th) ** 3, p - e2 * a * Math.cos(th) ** 3);
+  const E = new Vector3(-Math.sin(lon), Math.cos(lon), 0);
+  const U = new Vector3(Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat));
+  const N = Vector3.Cross(U, E);
+  // p_local = (p - c) · [E, U, -N]   (Babylon: וקטורי שורה)
+  const M = Matrix.FromValues(
+    E.x, U.x, -N.x, 0,
+    E.y, U.y, -N.y, 0,
+    E.z, U.z, -N.z, 0,
+    -Vector3.Dot(c, E), -Vector3.Dot(c, U), Vector3.Dot(c, N), 1);
+  return { c, M, lat: lat * 180 / Math.PI, lon: lon * 180 / Math.PI };
+}
+
+async function loadTiles(url) {
+  S.t0 = performance.now();
+  log(`טוען tileset: ${url}`);
+  let ts;
+  try { ts = await inspectTileset(url); }
+  catch (e) { log(`כשל בקריאת tileset: ${e.message}`, 'bad'); $('d-status').textContent = 'נכשל'; return; }
+  const enu = enuFromTileset(ts);
+  const tiles = new TilesRenderer(url, scene);
+  tiles.errorTarget = Number($('err').value) || 16;
+  tiles.group.parent = world;
+  if (enu?.M) {
+    const s = new Vector3(), q = new Quaternion(), t = new Vector3();
+    enu.M.decompose(s, q, t);
+    tiles.group.scaling = s; tiles.group.rotationQuaternion = q; tiles.group.position = t;
+    S.latlon = [enu.lat, enu.lon];
+    $('d-ll').textContent = `${enu.lat.toFixed(6)}, ${enu.lon.toFixed(6)} (WGS84, מחושב ממרכז ה-boundingVolume)`;
+  } else if (enu?.local) {
+    tiles.group.position = enu.c.scale(-1);
+    $('d-ll').textContent = 'tileset במערכת מקומית';
+  }
+  tiles.addEventListener('load-model', ({ scene: node }) => {
+    if (S.firstTileMs == null) {
+      S.firstTileMs = performance.now() - S.t0;
+      $('d-first').textContent = `${(S.firstTileMs / 1000).toFixed(1)} שנ'`;
+      log(`אריח ראשון הוצג אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
+    }
+    for (const m of node.getChildMeshes()) {
+      if (m instanceof GaussianSplattingMeshBase) { S.splats += m.splatCount || 0; $('d-dec').textContent = 'כן – GaussianSplattingMesh נוצר'; }
+      else S.meshes++;
+    }
+  });
+  tiles.addEventListener('load-error', ({ error, url: u }) => log(`שגיאת טעינה: ${error?.message || error} ${u || ''}`, 'bad'));
+  tiles.addEventListener('tiles-load-end', () => {
+    if (S.splats === 0 && S.meshes > 0) $('d-dec').textContent = 'נטען כ-mesh';
+    if (S.splats === 0 && S.meshes === 0) $('d-dec').textContent = 'לא נוצרה גאומטריה – ראה יומן';
+  });
+  S.tiles = tiles;
+  $('d-status').textContent = 'נטען';
+  if (testObj) testObj.setEnabled(false);
+  // מיקום מצלמה לפי גודל
+  const bv = ts.root.boundingVolume; let r = 50;
+  if (bv.box) r = Math.max(...[3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => Math.abs(bv.box[i])));
+  if (bv.sphere) r = bv.sphere[3];
+  cam.radius = r * 2.2; cam.target = Vector3.Zero(); cam.maxZ = r * 50;
+}
+
+// ---------- מדדים ----------
+setInterval(() => {
+  const fps = engine.getFps();
+  $('m-fps').textContent = fps.toFixed(0); $('x-fps').textContent = fps.toFixed(0);
+  if (S.mode === 'AR') S.arFps.push(fps); else S.fpsSamples.push(fps);
+  if (S.tiles) {
+    const st = S.tiles.stats;
+    $('m-tiles').textContent = `${st.visible} גלויים · ${st.downloading} בהורדה · ${st.parsing} בפענוח · ${st.failed} כשלו`;
+  }
+  $('m-splats').textContent = S.splats ? S.splats.toLocaleString('he-IL') : '—';
+  if (S.sessionStart) $('m-sess').textContent = fmtT((performance.now() - S.sessionStart) / 1000);
+}, 1000);
+const fmtT = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const avg = a => a.length ? (a.reduce((x, y) => x + y, 0) / a.length) : 0;
+const minP = a => a.length ? [...a].sort((x, y) => x - y)[Math.floor(a.length * 0.05)] : 0;
+
+function report() {
+  return [
+    `דו"ח מבחן מנוע B – ${new Date().toLocaleString('he-IL')}`,
+    `מכשיר: ${navigator.userAgent}`,
+    `WebXR immersive-ar: ${$('d-xr').textContent}`,
+    `tileset: ${S.url || 'אובייקט בדיקה'}`,
+    `סוג: ${$('d-kind').textContent}; הרחבות: ${S.ext.join(', ') || '—'}`,
+    `פענוח: ${$('d-dec').textContent}`,
+    `אריח ראשון: ${S.firstTileMs != null ? (S.firstTileMs / 1000).toFixed(1) + ' שנ\'' : '—'}`,
+    `splats טעונים (מצטבר): ${S.splats}`,
+    `FPS תלת-ממד: ממוצע ${avg(S.fpsSamples).toFixed(0)}, P5 ${minP(S.fpsSamples).toFixed(0)}`,
+    `FPS ב-AR: ממוצע ${avg(S.arFps).toFixed(0)}, P5 ${minP(S.arFps).toFixed(0)} (${S.arFps.length} שנ' נדגמו)`,
+    `משך סשן AR: ${$('m-sess').textContent}`,
+  ].join('\n');
+}
+$('copy').addEventListener('click', async () => {
+  const txt = report(); $('rep').textContent = txt;
+  try { await navigator.clipboard.writeText(txt); log('הדו"ח הועתק', 'ok'); } catch { log('ההעתקה נחסמה – הדו"ח מוצג למטה', 'bad'); }
+});
+
+// ---------- AR ----------
+let hitTest, anchors, lastHit = null, reticle;
+async function setupXR() {
+  const ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-ar').catch(() => false);
+  $('d-xr').textContent = ok ? 'נתמך' : 'לא נתמך';
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!ok) {
+    $('ar').disabled = true;
+    $('ar-note').textContent = ios
+      ? 'ב-iPhone אין WebXR AR ב-Safari. מוצגת תצוגת תלת-ממד; ל-AR של אובייקט הבדיקה השתמשו ב-Quick Look.'
+      : 'הדפדפן לא תומך ב-WebXR immersive-ar. בדקו ב-Chrome ל-Android עם ARCore, בכתובת HTTPS.';
+    if (ios) $('ql').hidden = false;
+    return;
+  }
+  const xr = await WebXRDefaultExperience.CreateAsync(scene, { disableDefaultUI: true, disableTeleportation: true, disableNearInteraction: true, disablePointerSelection: true });
+  S.xr = xr;
+  const fm = xr.baseExperience.featuresManager;
+  hitTest = fm.enableFeature(WebXRHitTest, 'latest', { offsetRay: undefined, entityTypes: ['plane', 'point'] }, true, false);
+  anchors = fm.enableFeature(WebXRAnchorSystem, 'latest', { doNotRemoveAnchorsOnSessionEnded: false }, true, false);
+  fm.enableFeature(WebXRDomOverlay, 'latest', { element: '#xrui' }, true, false);
+  reticle = MeshBuilder.CreateTorus('ret', { diameter: 0.25, thickness: 0.015, tessellation: 40 }, scene);
+  const rm = new StandardMaterial('rm', scene); rm.emissiveColor = new Color3(1, 1, 1); rm.disableLighting = true; reticle.material = rm;
+  reticle.isVisible = false; reticle.rotationQuaternion = new Quaternion();
+  hitTest.onHitTestResultObservable.add(res => {
+    if (res.length && !S.placed) {
+      lastHit = res[0]; reticle.isVisible = true;
+      res[0].transformationMatrix.decompose(undefined, reticle.rotationQuaternion, reticle.position);
+      $('place').disabled = false;
+    } else if (!S.placed) { reticle.isVisible = false; lastHit = null; $('place').disabled = true; }
+  });
+  xr.baseExperience.onStateChangedObservable.add(st => {
+    if (st === WebXRState.IN_XR) {
+      S.mode = 'AR'; S.sessionStart = performance.now(); S.placed = false; world.setEnabled(false);
+      scene.clearColor = new Color4(0, 0, 0, 0); $('xrui').hidden = false; log('סשן AR התחיל', 'ok');
+      xr.baseExperience.sessionManager.session.addEventListener('select', () => { if (!S.placed && lastHit) place(); });
+    }
+    if (st === WebXRState.NOT_IN_XR) {
+      S.mode = '3D'; scene.clearColor = new Color4(0.09, 0.1, 0.11, 1); $('xrui').hidden = true;
+      world.setEnabled(true); world.position.setAll(0); world.rotationQuaternion = null; world.rotation.setAll(0); setScale(1);
+      log(`סשן AR הסתיים אחרי ${$('m-sess').textContent}`); S.sessionStart = 0;
+    }
+  });
+}
+async function place() {
+  if (!lastHit) return;
+  world.position.copyFrom(reticle.position);
+  // סיבוב: ציר ה"צפון" של התוכן מופנה הרחק מהמצלמה
+  const camPos = scene.activeCamera.globalPosition, d = world.position.subtract(camPos);
+  world.rotationQuaternion = Quaternion.FromEulerAngles(0, Math.atan2(-d.x, -d.z), 0);
+  world.setEnabled(true); reticle.isVisible = false; S.placed = true; $('place').disabled = true;
+  try {
+    if (anchors) {
+      const a = await anchors.addAnchorPointUsingHitTestResultAsync(lastHit);
+      log('anchor נוצר', 'ok');
+      anchors.onAnchorAddedObservable.addOnce(an => { const p = world.position.clone(), q = world.rotationQuaternion.clone(); an.attachedNode = world; world.position = p; world.rotationQuaternion = q; });
+      void a;
+    }
+  } catch (e) { log(`anchor לא נוצר: ${e.message}`, 'bad'); }
+  log(`התוכן הוצב, קנה מידה 1:${Math.round(1 / S.scale)}`);
+}
+function setScale(s) { S.scale = s; world.scaling.setAll(s); $('scl').textContent = `1:${Math.round(1 / s)}`; }
+$('ar').addEventListener('click', async () => {
+  try { await S.xr.baseExperience.enterXRAsync('immersive-ar', 'local-floor', undefined, { optionalFeatures: ['hit-test', 'anchors', 'dom-overlay', 'depth-sensing', 'light-estimation'] }); }
+  catch (e) { log(`כניסה ל-AR נכשלה: ${e.message}`, 'bad'); }
+});
+$('place').addEventListener('click', place);
+$('replace').addEventListener('click', () => { S.placed = false; world.setEnabled(false); log('מיקום מחדש'); });
+$('exit').addEventListener('click', () => S.xr?.baseExperience.exitXRAsync());
+document.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => setScale(1 / Number(b.dataset.s))));
+document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
+  world.rotationQuaternion = (world.rotationQuaternion || Quaternion.Identity()).multiply(Quaternion.FromEulerAngles(0, Number(b.dataset.r) * Math.PI / 180, 0));
+}));
+document.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { world.position.y += Number(b.dataset.h); }));
+
+// ---------- iOS: Quick Look לאובייקט הבדיקה ----------
+$('ql').addEventListener('click', async () => {
+  try {
+    if (!testObj) testObj = buildTestObject();
+    const data = await USDZExportAsync(scene, {}, m => m.isDescendantOf(testObj));
+    const url = URL.createObjectURL(new Blob([data], { type: 'model/vnd.usdz+zip' }));
+    const a = document.createElement('a'); a.rel = 'ar'; a.href = url;
+    a.appendChild(document.createElement('img')); document.body.appendChild(a); a.click();
+    log('USDZ נוצר ונשלח ל-Quick Look', 'ok');
+  } catch (e) { log(`Quick Look נכשל: ${e.message}`, 'bad'); }
+});
+
+// ---------- טעינה ----------
+$('go').addEventListener('click', async () => {
+  const u = $('url').value.trim(); if (!u) return;
+  if (S.tiles) { S.tiles.dispose(); S.tiles = null; }
+  Object.assign(S, { url: u, firstTileMs: null, splats: 0, meshes: 0, fpsSamples: [] });
+  ['d-dec', 'd-first', 'd-ll'].forEach(i => $(i).textContent = '—');
+  $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS';
+  await loadTiles(u);
+});
+document.querySelectorAll('[data-u]').forEach(b => b.addEventListener('click', () => { $('url').value = b.dataset.u; }));
+
+scene.onBeforeRenderObservable.add(() => S.tiles?.update());
+engine.runRenderLoop(() => scene.render());
+addEventListener('resize', () => engine.resize());
+
+(async () => {
+  const gx = [...registeredGLTFExtensions.keys()].filter(k => k.includes('gaussian'));
+  $('d-eng').textContent = gx.length ? gx.join(', ') : 'לא רשום';
+  if (window.self !== window.top) $('framed').hidden = false;
+  await setupXR().catch(e => log(`WebXR: ${e.message}`, 'bad'));
+  if (S.url) { $('url').value = S.url; $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS'; await loadTiles(S.url); }
+  else { testObj = buildTestObject(); $('src-label').textContent = 'אובייקט בדיקה: קובייה 1 מ\' – לא מודל של חוקוק'; $('d-status').textContent = 'אובייקט בדיקה'; }
+  window.__webar = { S, scene, engine, report, gx };
+})();
