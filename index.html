@@ -3,6 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#16191c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="פיילוט AR">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>אב-טיפוס WebAR – מבחן מנוע</title>
 <meta name="claude:search" content="אב-טיפוס WebAR שמציג שכבת 3D Tiles של ArcGIS, כולל Gaussian Splat, וגם קבצי splat מ-SuperSplat או מהמחשב, בתלת-ממד ובמציאות רבודה בדפדפן. המשתמש מדביק כתובת tileset.json, רואה אבחון של קידוד השכבה ומדדי ביצועים, ונכנס ל-AR ב-Android. ממשק עברי כהה עם תצוגת תלת-ממד גדולה ולוח מדדים.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;600;700&display=swap" rel="stylesheet">
@@ -105,6 +111,13 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
     <p class="note">סיור מקומי נשמר רק בדפדפן הזה. כדי לראות אותו בנייד מפרסמים את התיקייה לשרת ומדביקים את הקישור.</p>
   </section>
   <section>
+    <h2>התקנה ואפליקציה</h2>
+    <p class="note"><b>שלב א׳, AR מיידי:</b> הדף עובד בדפדפן בלי התקנה. אפשר גם להתקין אותו כאייקון במסך הבית, והוא ייפתח כמו אפליקציה.</p>
+    <div class="row"><button class="pri" id="pwa-install">התקנה למסך הבית</button><button class="pri" id="app-adv">אפליקציה מתקדמת</button></div>
+    <p class="note" id="pwa-st"></p>
+    <div id="app-box" hidden style="border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:8px"></div>
+  </section>
+  <section>
     <h2>שיתוף לבודק (WhatsApp / מייל)</h2>
     <p class="note">שולחים לאדם אחר קישור שנפתח ישירות בדפדפן בטלפון שלו. הכפתורים פותחים את WhatsApp או את המייל שלך עם טיוטה מוכנה; ההודעה נשלחת רק כשאתה לוחץ "שליחה" שם.</p>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sh-inc" checked> לכלול את התוכן שנטען כעת (שכבת ArcGIS, SuperSplat או סיור 3DVista בקישור)</label>
@@ -149,6 +162,6 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
   <div class="row"><button data-d="-1">קרוב יותר</button><button data-d="1">רחוק יותר</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=10"></script>
+<script src="app.js?v=11"></script>
 </body>
 </html>

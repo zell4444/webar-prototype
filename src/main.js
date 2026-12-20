@@ -629,6 +629,43 @@ $('sh-copy').addEventListener('click', async () => { const url = shareRefresh();
   try { await navigator.clipboard.writeText(url); log('הקישור הועתק', 'ok'); } catch { log('ההעתקה נחסמה; סמנו את הקישור והעתיקו ידנית', 'bad'); } });
 $('sh-qr').addEventListener('click', async () => { const url = shareRefresh();
   $('sh-qr-box').innerHTML = await QRCode.toString(url, { type: 'svg', margin: 1, width: 220 }); $('sh-qr-box').hidden = false; });
+
+// ---------- PWA: התקנה למסך הבית + כפתור אפליקציה מתקדמת (שלב 2) ----------
+// קישורי החנות יוזנו כשתהיה אפליקציה (TestFlight / Google Play בדיקה פנימית). ריק = עדיין בפיתוח.
+const APP_LINKS = { android: '', ios: '' };
+const UA = navigator.userAgent;
+const isIOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isAndroid = /Android/.test(UA);
+const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let deferredInstall = null;
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { scope: './' }).catch(e => log(`Service Worker: ${e.message}`, 'bad'));
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferredInstall = e; $('pwa-st').textContent = 'אפשר להתקין: לחצו "התקנה למסך הבית".'; });
+addEventListener('appinstalled', () => { deferredInstall = null; $('pwa-st').textContent = 'הותקן. האייקון "פיילוט AR" במסך הבית.'; log('הותקן כ-PWA', 'ok'); });
+if (standalone) { $('pwa-install').hidden = true; $('pwa-st').textContent = 'פועל כאפליקציה מותקנת (PWA).'; }
+$('pwa-install').addEventListener('click', async () => {
+  if (deferredInstall) { deferredInstall.prompt(); const r = await deferredInstall.userChoice; log(r.outcome === 'accepted' ? 'ההתקנה אושרה' : 'ההתקנה בוטלה'); deferredInstall = null; return; }
+  $('pwa-st').textContent = isIOS
+    ? 'ב-iPhone: ב-Safari לוחצים על כפתור השיתוף (ריבוע עם חץ) ← "הוספה למסך הבית". הערה: גם כאפליקציה מותקנת, ב-iPhone פועל AR קליל / 8th Wall ולא WebXR.'
+    : isAndroid ? 'ב-Android: בתפריט של Chrome (⋮) ← "התקנת אפליקציה" או "הוספה למסך הבית".'
+    : 'במחשב: סמל ההתקנה בשורת הכתובת של Chrome/Edge. לשימוש בשטח מתקינים בטלפון.';
+});
+$('app-adv').addEventListener('click', () => {
+  const link = isIOS ? APP_LINKS.ios : isAndroid ? APP_LINKS.android : '';
+  if (link) { location.href = link; return; }
+  const box = $('app-box'); box.hidden = !box.hidden; if (box.hidden) return;
+  box.innerHTML = '';
+  const h = document.createElement('b'); h.textContent = 'שלב ב׳: אפליקציה להורדה (בפיתוח)'; box.append(h);
+  const ul = document.createElement('ul'); ul.style.margin = '6px 0'; ul.style.paddingInlineStart = '20px';
+  ['עיגון מדויק לפי מיקום וסקר RTK, ושחזור מיקום בין ביקורים',
+   'AR מלא גם ב-iPhone (ARKit), כולל עיגון לרצפה ולקירות',
+   'הורדת תוכן מראש לשימוש באתר בלי קליטה',
+   'שכבות splat גדולות יותר וביצועים טובים יותר'].forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.append(li); });
+  const p = document.createElement('p'); p.className = 'note';
+  p.textContent = isIOS ? 'כשהאפליקציה תהיה מוכנה, הכפתור יפתח את ההורדה ב-App Store / TestFlight. בינתיים: AR קליל או 8th Wall.'
+    : isAndroid ? 'כשהאפליקציה תהיה מוכנה, הכפתור יפתח את ההורדה ב-Google Play. בינתיים: "כניסה ל-AR" (WebXR) עובד כבר עכשיו.'
+    : 'פתחו את הדף בטלפון כדי לקבל את קישור ההורדה המתאים למכשיר.';
+  box.append(ul, p);
+});
 scene.onBeforeRenderObservable.add(() => S.tiles?.update());
 engine.runRenderLoop(() => scene.render());
 addEventListener('resize', () => engine.resize());
