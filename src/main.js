@@ -219,8 +219,8 @@ async function loadSplat(source, label) {
   S.firstTileMs = performance.now() - S.t0;
   const gs = splatCont.meshes.filter(m => m instanceof GaussianSplattingMeshBase);
   S.splats = gs.reduce((a, m) => a + (m.splatCount || 0), 0);
-  $('d-kind').textContent = `Gaussian Splat (${ext || '?'})`;
-  $('d-dec').textContent = gs.length ? 'כן – GaussianSplattingMesh נוצר' : 'לא נוצר splat';
+  $('d-kind').textContent = /\.(glb|gltf|obj)$/.test(ext || '') ? `מודל תלת-ממדי (${ext})` : `Gaussian Splat (${ext || '?'})`;
+  $('d-dec').textContent = gs.length ? 'כן – GaussianSplattingMesh נוצר' : (splatCont.meshes.length ? `מודל mesh (${splatCont.meshes.length} רשתות)` : 'לא נוצרה גאומטריה');
   $('d-first').textContent = `${(S.firstTileMs / 1000).toFixed(1)} שנ'`;
   $('d-ll').textContent = 'ללא גאורפרנס (קובץ מקומי). מיקום ידני ב-AR';
   $('d-status').textContent = 'נטען';
@@ -228,7 +228,7 @@ async function loadSplat(source, label) {
   const frame = () => {
     root.position.setAll(0); root.computeWorldMatrix(true);
     let min = new Vector3(Infinity, Infinity, Infinity), max = min.scale(-1);
-    for (const m of gs) { m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox; min = Vector3.Minimize(min, bb.minimumWorld); max = Vector3.Maximize(max, bb.maximumWorld); }
+    for (const m of (gs.length ? gs : splatCont.meshes.filter(m => m.getTotalVertices() > 0))) { m.computeWorldMatrix(true); const bb = m.getBoundingInfo().boundingBox; min = Vector3.Minimize(min, bb.minimumWorld); max = Vector3.Maximize(max, bb.maximumWorld); }
     const ok = v => [v.x, v.y, v.z].every(Number.isFinite);
     if (!ok(min) || !ok(max) || max.subtract(min).length() === 0) return false;
     const c = min.add(max).scale(0.5), size = max.subtract(min).length();
@@ -241,7 +241,7 @@ async function loadSplat(source, label) {
   if (!frame()) setTimeout(() => { if (!frame()) log('לא ניתן לחשב גבולות למרכוז', 'bad'); }, 2500);
   else setTimeout(frame, 2500);
   S.splatRoot = root;
-  log(`Splat נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
+  log(`המודל נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
 }
 $('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) { S.share = () => f; loadSplat(f, `קובץ מהמחשב: ${f.name}`); } });
 $('ss-go').addEventListener('click', async () => {
@@ -457,6 +457,49 @@ document.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', (
   world.rotationQuaternion = (world.rotationQuaternion || Quaternion.Identity()).multiply(Quaternion.FromEulerAngles(0, Number(b.dataset.r) * Math.PI / 180, 0));
 }));
 document.querySelectorAll('[data-h]').forEach(b => b.addEventListener('click', () => { world.position.y += Number(b.dataset.h); }));
+
+// ---------- סיור 3DVista: מקישור או מתיקיית סיור מפורסם במחשב ----------
+const vistaShow = src => {
+  $('vista-frame').src = src; $('vista').hidden = false; $('vista-btn').hidden = false; $('xr-vista').hidden = false; S.vista = src;
+  log(`סיור 3DVista נפתח: ${src}`, 'ok');
+};
+$('vista-close').addEventListener('click', () => { $('vista').hidden = true; });
+$('vista-btn').addEventListener('click', () => { if (S.vista) $('vista').hidden = false; });
+$('xr-vista').addEventListener('click', () => { if (S.vista) $('vista').hidden = false; });
+$('vista-go').addEventListener('click', () => {
+  const v = $('vista-url').value.trim();
+  if (!/^https:\/\//i.test(v)) { log('נדרש קישור HTTPS לסיור (index.htm)', 'bad'); return; }
+  vistaShow(v);
+});
+const MIME = { htm: 'text/html', html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', xml: 'application/xml', txt: 'text/plain',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon',
+  mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4', glb: 'model/gltf-binary', gltf: 'model/gltf+json',
+  woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf', wasm: 'application/wasm', pdf: 'application/pdf', bin: 'application/octet-stream' };
+$('vista-dir').addEventListener('change', async e => {
+  const files = [...(e.target.files || [])]; if (!files.length) return;
+  if (!('serviceWorker' in navigator)) { log('הדפדפן לא תומך ב-Service Worker, אי אפשר להציג סיור מקומי', 'bad'); return; }
+  const rel = f => (f.webkitRelativePath || f.name).split('/').slice(1).join('/') || f.name;
+  const idx = files.filter(f => /(^|\/)index\.html?$/i.test(rel(f))).sort((a, b) => rel(a).length - rel(b).length)[0];
+  if (!idx) { log('בתיקייה אין index.htm. בחרו את תיקיית הסיור המפורסם (Publish)', 'bad'); return; }
+  const base = rel(idx).includes('/') ? rel(idx).slice(0, rel(idx).lastIndexOf('/') + 1) : '';
+  try {
+    await navigator.serviceWorker.register('sw.js', { scope: './' });
+    await navigator.serviceWorker.ready;
+    await caches.delete('vtour-v1');
+    const c = await caches.open('vtour-v1');
+    const root = new URL('vtour/', location.href).href;
+    let n = 0, bytes = 0;
+    for (const f of files) {
+      const r = rel(f); if (!r.startsWith(base)) continue;
+      const ext = r.split('.').pop().toLowerCase();
+      await c.put(root + r.slice(base.length).split('/').map(encodeURIComponent).join('/'), new Response(f, { headers: { 'Content-Type': MIME[ext] || 'application/octet-stream' } }));
+      n++; bytes += f.size;
+      if (n % 200 === 0) $('src-label').textContent = `מייבא סיור… ${n} קבצים`;
+    }
+    log(`סיור 3DVista יובא: ${n} קבצים, ${(bytes / 1048576).toFixed(0)} MB (נשמר רק בדפדפן הזה)`, 'ok');
+    vistaShow(root + rel(idx).slice(base.length));
+  } catch (err) { log(`ייבוא הסיור נכשל: ${err.message || err}`, 'bad'); }
+});
 
 // ---------- AR קליל (בלי WebXR, למשל iPhone): מצלמה ברקע + חיישני תנועה ----------
 // המודל לא נעוץ ברצפה: הוא מסתובב לפי כיוון הטלפון, אבל לא מזהה תזוזה של המשתמש.

@@ -40,6 +40,7 @@ body.lite #vid{display:block;position:fixed;inset:0;width:100vw;height:100dvh;ob
 body.lite #view{position:fixed;inset:0;width:100vw;height:100dvh;max-height:none;aspect-ratio:auto;border-radius:0;background:transparent;z-index:1}
 body.lite #src-label{top:calc(10px + env(safe-area-inset-top))}
 body.lite header,body.lite main>div:last-child,body.lite main>div>section{display:none}
+#vista{position:fixed;inset:0;z-index:5;background:#000;display:flex;flex-direction:column}#vista[hidden]{display:none}#vista-close{position:absolute;top:calc(8px + env(safe-area-inset-top));inset-inline-start:8px;z-index:1}#vista-frame{flex:1;width:100%;border:0}
 #xrui{z-index:2;position:fixed;inset:auto 0 0 0;padding:12px;background:#000c;color:#fff;font:15px Heebo;direction:rtl}
 #xrui .row{margin:6px 0 0}
 #xrui .stat{font-size:14px}
@@ -84,8 +85,8 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
     <label for="ss">קישור לסצנה ב-SuperSplat (superspl.at/scene/…) או כתובת ישירה לקובץ</label>
     <input id="ss" type="url" placeholder="https://superspl.at/scene/xxxxxxxx">
     <div class="row"><button class="pri" id="ss-go">טעינה מ-SuperSplat</button></div>
-    <label for="file" style="display:block;margin-top:10px">קובץ מהמחשב: PLY, SPLAT, SPZ או SOG</label>
-    <input id="file" type="file" accept=".ply,.splat,.spz,.sog" style="font:15px Heebo;margin-top:6px">
+    <label for="file" style="display:block;margin-top:10px">קובץ מהמחשב: PLY, SPLAT, SPZ, SOG, או מודל GLB (למשל מודל מפרויקט 3DVista)</label>
+    <input id="file" type="file" accept=".ply,.splat,.spz,.sog,.glb,.gltf" style="font:15px Heebo;margin-top:6px">
     <label for="dir" style="display:block;margin-top:10px">תיקיית SOG מהמחשב (meta.json + webp, או lod-meta.json עם רמות פירוט)</label>
     <input id="dir" type="file" webkitdirectory multiple style="font:15px Heebo;margin-top:6px">
     <div class="row"><button id="flip">היפוך 180° (אם המודל הפוך)</button></div>
@@ -93,6 +94,15 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
     <p class="note" id="send-st">שולח את הקובץ שנטען ישירות מהמחשב לנייד, בלי לשמור אותו בשום שירות.</p>
     <div id="qr-box" hidden style="background:#fff;color:#000;padding:10px;border-radius:8px;margin-top:8px;text-align:center"><div id="qr"></div><div id="qr-url" style="font-size:12px;direction:ltr;overflow-wrap:anywhere"></div></div>
     <p class="note">קובץ splat בודד אינו מעוגן גאוגרפית. ב-AR ממקמים אותו ידנית.</p>
+  </section>
+  <section>
+    <h2>סיור 3DVista</h2>
+    <label for="vista-url">קישור לסיור מפורסם (index.htm בשרת או ב-3DVista Hosting)</label>
+    <input id="vista-url" type="url" placeholder="https://.../index.htm">
+    <div class="row"><button class="pri" id="vista-go">פתיחת הסיור</button><button id="vista-btn" hidden>חזרה לסיור</button></div>
+    <label for="vista-dir" style="display:block;margin-top:10px">או תיקיית סיור מפורסם מהמחשב (התיקייה שיצאה מ-Publish)</label>
+    <input id="vista-dir" type="file" webkitdirectory multiple style="font:15px Heebo;margin-top:6px">
+    <p class="note">סיור מקומי נשמר רק בדפדפן הזה. כדי לראות אותו בנייד מפרסמים את התיקייה לשרת ומדביקים את הקישור.</p>
   </section>
   <section>
     <h2>AR</h2>
@@ -121,14 +131,15 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
   <section><h2>יומן</h2><ul id="log"></ul></section>
 </div>
 </main>
+<div id="vista" hidden><button id="vista-close" class="pri">סגירת הסיור</button><iframe id="vista-frame" title="סיור 3DVista" allow="fullscreen; accelerometer; gyroscope; magnetometer; vr; xr; xr-spatial-tracking; autoplay; camera; microphone" allowfullscreen></iframe></div>
 <div id="xrui" hidden>
   <div class="stat" style="font-size:12px;opacity:.8">SLAM: 8th Wall Engine © Niantic Spatial, Inc. (XR Engine License)</div>
   <div class="stat">FPS <b id="x-fps"></b> · קנה מידה <b id="scl">1:1</b></div>
-  <div class="row"><button class="pri" id="place" disabled>הצבה כאן</button><button id="replace">מיקום מחדש</button><button id="exit">יציאה</button></div>
+  <div class="row"><button class="pri" id="place" disabled>הצבה כאן</button><button id="replace">מיקום מחדש</button><button id="exit">יציאה</button><button id="xr-vista" hidden>סיור 3DVista</button></div>
   <div class="row"><button data-s="1">1:1</button><button data-s="20">1:20</button><button data-s="100">1:100</button><button data-s="500">1:500</button></div>
   <div class="row"><button data-d="-1">קרוב יותר</button><button data-d="1">רחוק יותר</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=8"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
