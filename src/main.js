@@ -130,6 +130,7 @@ function enuFromTileset(ts) {
 }
 
 async function loadTiles(url) {
+  S.shareSrc = { k: 'tiles', u: url };
   S.t0 = performance.now();
   log(`טוען tileset: ${url}`);
   let ts;
@@ -243,7 +244,7 @@ async function loadSplat(source, label) {
   S.splatRoot = root;
   log(`המודל נטען: ${S.splats.toLocaleString('he-IL')} splats אחרי ${(S.firstTileMs / 1000).toFixed(1)} שנ'`, 'ok');
 }
-$('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) { S.share = () => f; loadSplat(f, `קובץ מהמחשב: ${f.name}`); } });
+$('file').addEventListener('change', e => { const f = e.target.files?.[0]; if (f) { S.shareSrc = { k: 'local' }; S.share = () => f; loadSplat(f, `קובץ מהמחשב: ${f.name}`); } });
 $('ss-go').addEventListener('click', async () => {
   const v = $('ss').value.trim(); if (!v) return;
   try {
@@ -251,6 +252,7 @@ $('ss-go').addEventListener('click', async () => {
     const id = superSplatId(v);
     if (id) { log(`מחפש את סצנת SuperSplat ${id}…`); url = await resolveSuperSplat(id); log(`נמצא: ${url}`, 'ok'); }
     await loadSplat(url, `SuperSplat: ${id || 'קישור ישיר'}`);
+    if (/^https:\/\//i.test(v)) S.shareSrc = { k: 'ss', u: v };
   } catch (e) { log(e.message || String(e), 'bad'); }
 });
 // תיקיית SOG מהמחשב: meta.json + קבצי webp, או תיקיית LOD עם lod-meta.json (הזרמה לפי מרחק)
@@ -469,7 +471,7 @@ $('xr-vista').addEventListener('click', () => { if (S.vista) $('vista').hidden =
 $('vista-go').addEventListener('click', () => {
   const v = $('vista-url').value.trim();
   if (!/^https:\/\//i.test(v)) { log('נדרש קישור HTTPS לסיור (index.htm)', 'bad'); return; }
-  vistaShow(v);
+  vistaShow(v); S.shareVista = v;
 });
 const MIME = { htm: 'text/html', html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', xml: 'application/xml', txt: 'text/plain',
   png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', ico: 'image/x-icon',
@@ -595,6 +597,38 @@ $('go').addEventListener('click', async () => {
 });
 document.querySelectorAll('[data-u]').forEach(b => b.addEventListener('click', () => { $('url').value = b.dataset.u; }));
 
+
+// ---------- שיתוף קישור לבודק (WhatsApp / מייל): פותח טיוטה באפליקציה של המשתמש, לא שולח בעצמו ----------
+function shareUrl() {
+  const u = new URL(location.origin + location.pathname);
+  if ($('sh-inc').checked) {
+    const s = S.shareSrc;
+    if (s?.k === 'tiles') u.searchParams.set('tiles', s.u);
+    if (s?.k === 'ss') u.searchParams.set('ss', s.u);
+    if (S.shareVista) u.searchParams.set('vista', S.shareVista);
+  }
+  return u.href;
+}
+function shareText(url) {
+  const what = !$('sh-inc').checked ? '' : S.shareSrc?.k === 'tiles' ? ' (שכבת ArcGIS)' : S.shareSrc?.k === 'ss' ? ' (מודל SuperSplat)' : S.shareVista ? ' (סיור 3DVista)' : '';
+  return `שלום, זה קישור לאב-טיפוס WebAR לבדיקה בטלפון${what}.\nפתחו בדפדפן: Android ב-Chrome, iPhone ב-Safari. אם הקישור נפתח בתוך WhatsApp, בחרו "פתיחה בדפדפן".\n${url}`;
+}
+function shareRefresh() {
+  const url = shareUrl(); $('sh-url').textContent = url;
+  $('sh-warn').style.color = S.shareSrc?.k === 'local' && $('sh-inc').checked ? 'var(--warn,#f5b041)' : '';
+  return url;
+}
+$('sh-inc').addEventListener('change', shareRefresh);
+$('sh-wa').addEventListener('click', () => { const url = shareRefresh(); window.open('https://wa.me/?text=' + encodeURIComponent(shareText(url)), '_blank', 'noopener'); log('נפתחה טיוטת WhatsApp', 'ok'); });
+$('sh-mail').addEventListener('click', () => { const url = shareRefresh();
+  location.href = 'mailto:?subject=' + encodeURIComponent('קישור לבדיקת אב-טיפוס WebAR') + '&body=' + encodeURIComponent(shareText(url)); log('נפתחה טיוטת מייל', 'ok'); });
+if (navigator.share) { $('sh-native').hidden = false;
+  $('sh-native').addEventListener('click', async () => { const url = shareRefresh();
+    try { await navigator.share({ title: 'אב-טיפוס WebAR', text: shareText(url).replace(url, '').trim(), url }); } catch (e) { if (e.name !== 'AbortError') log(e.message, 'bad'); } }); }
+$('sh-copy').addEventListener('click', async () => { const url = shareRefresh();
+  try { await navigator.clipboard.writeText(url); log('הקישור הועתק', 'ok'); } catch { log('ההעתקה נחסמה; סמנו את הקישור והעתיקו ידנית', 'bad'); } });
+$('sh-qr').addEventListener('click', async () => { const url = shareRefresh();
+  $('sh-qr-box').innerHTML = await QRCode.toString(url, { type: 'svg', margin: 1, width: 220 }); $('sh-qr-box').hidden = false; });
 scene.onBeforeRenderObservable.add(() => S.tiles?.update());
 engine.runRenderLoop(() => scene.render());
 addEventListener('resize', () => engine.resize());
@@ -607,6 +641,10 @@ addEventListener('resize', () => engine.resize());
   const rm = location.hash.match(/^#recv-(webar-\d+)$/);
   if (rm) await receive(rm[1]);
   else if (S.url) { $('url').value = S.url; $('src-label').textContent = 'שכבת 3D Tiles מ-ArcGIS'; await loadTiles(S.url); }
+  else if (/^https:\/\//i.test(P.get('ss') || '')) { $('ss').value = P.get('ss'); $('ss-go').click(); }
   else { testObj = buildTestObject(); $('src-label').textContent = 'אובייקט בדיקה: קובייה 1 מ\' – לא מודל של חוקוק'; $('d-status').textContent = 'אובייקט בדיקה'; }
+  const pv = P.get('vista') || '';
+  if (/^https:\/\//i.test(pv)) { $('vista-url').value = pv; S.shareVista = pv; vistaShow(pv); }
+  shareRefresh();
   window.__webar = { S, scene, engine, report, gx };
 })();

@@ -105,6 +105,15 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
     <p class="note">סיור מקומי נשמר רק בדפדפן הזה. כדי לראות אותו בנייד מפרסמים את התיקייה לשרת ומדביקים את הקישור.</p>
   </section>
   <section>
+    <h2>שיתוף לבודק (WhatsApp / מייל)</h2>
+    <p class="note">שולחים לאדם אחר קישור שנפתח ישירות בדפדפן בטלפון שלו. הכפתורים פותחים את WhatsApp או את המייל שלך עם טיוטה מוכנה; ההודעה נשלחת רק כשאתה לוחץ "שליחה" שם.</p>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="sh-inc" checked> לכלול את התוכן שנטען כעת (שכבת ArcGIS, SuperSplat או סיור 3DVista בקישור)</label>
+    <div class="row"><button class="pri" id="sh-wa">WhatsApp</button><button class="pri" id="sh-mail">מייל</button><button id="sh-native" hidden>שיתוף…</button><button id="sh-copy">העתקת קישור</button><button id="sh-qr">QR</button></div>
+    <div id="sh-url" class="note" style="direction:ltr;text-align:left;overflow-wrap:anywhere"></div>
+    <div id="sh-qr-box" hidden style="background:#fff;padding:10px;border-radius:8px;margin-top:8px;text-align:center"></div>
+    <p class="note" id="sh-warn">קובץ שנטען מהמחשב לא עובר בקישור (לשם כך יש "שליחה לנייד"). מי שמקבל קישור לשכבה או לסיור יכול לראות את התוכן ולהעביר אותו הלאה.</p>
+  </section>
+  <section>
     <h2>AR</h2>
     <div class="row"><button class="pri" id="ar">כניסה ל-AR</button><button class="pri" id="e8w" hidden>AR עם מעקב (8th Wall)</button><button class="pri" id="lite" hidden>AR קליל (iPhone)</button><button id="ql" hidden>Quick Look לאובייקט הבדיקה</button></div>
     <p class="note" id="ar-note">ב-AR: כוונו לרצפה, הקישו "הצבה כאן", ובחרו קנה מידה.</p>
@@ -140,6 +149,6 @@ body.lite header,body.lite main>div:last-child,body.lite main>div>section{displa
   <div class="row"><button data-d="-1">קרוב יותר</button><button data-d="1">רחוק יותר</button></div>
   <div class="row"><button data-r="15">סיבוב ↺</button><button data-r="-15">סיבוב ↻</button><button data-h="0.05">גובה +5</button><button data-h="-0.05">גובה −5</button></div>
 </div>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
